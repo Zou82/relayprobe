@@ -29,6 +29,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - run: sdkmanager 'platforms;android-36' 'platforms;android-37.0' 'ndk;27.1.12297006'
       - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: npm ci
