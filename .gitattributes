@@ -1,3 +1,0 @@
-vendor/lm-detector/data/unified_bank.json -text
-vendor/lm-detector/data/shared_detector.bin -text
-vendor/lm-detector/data/enrollment-suite.json -text
