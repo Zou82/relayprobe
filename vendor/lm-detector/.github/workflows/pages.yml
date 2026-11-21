@@ -1,0 +1,38 @@
+name: Build Fingerpoint SPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+        env:
+          # A project site lives under /<repository>/ on <owner>.github.io, and the docs follow it.
+          DOCS_BASE: /${{ github.event.repository.name }}/docs
+          SITE_ORIGIN: https://${{ github.repository_owner }}.github.io
+      - uses: actions/configure-pages@v5
+        if: github.event_name == 'workflow_dispatch'
+      - run: rm web/dist/_worker.js
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+      - uses: actions/deploy-pages@v4
+        if: github.event_name == 'workflow_dispatch'
+        id: deployment

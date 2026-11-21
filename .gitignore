@@ -1,0 +1,25 @@
+# Local dependencies and generated output
+node_modules/
+dist/
+build/
+.cache/
+.tmp/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs and editor metadata
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# The vendored upstream repository keeps its own Git metadata locally.
+vendor/lm-detector/.git/
+
+# The upstream repository excludes these large local-only artifacts as well.
+vendor/lm-detector/data/collections/

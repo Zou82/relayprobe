@@ -1,0 +1,14 @@
+{
+  "name": "relayprobe",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "模型指纹归因引擎（桌面端）",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "replay": "tsx packages/engine/src/replay.ts"
+  },
+  "license": "MIT"
+}
