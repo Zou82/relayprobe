@@ -1,0 +1,9 @@
+{
+  "app": {
+    "windows": [{ "label": "main", "title": "RelayProbe", "create": false, "useHttpsScheme": true }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: https://ipc.localhost; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": { "targets": "all", "icon": ["icons/128x128.png"], "android": { "minSdkVersion": 27 } }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Activity, ArrowRight, Check, Clock3, Fingerprint, FlaskConical, History, Plus, Radio, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
 import type { Check as CheckType, Endpoint, EndpointDraft, RunRecord } from '@relayprobe/schema';
 import { checkLabels, runProbes, statusLabels } from '@relayprobe/core';
@@ -8,9 +8,11 @@ import { PelicanView } from './views/PelicanView';
 import { BillingView } from './views/BillingView';
 import { ReportsView } from './views/ReportsView';
 import { SettingsView } from './views/SettingsView';
+import { DeleteConfirm } from './components/DeleteConfirm';
 
 type View = 'workbench' | 'fingerprint' | 'pelican' | 'billing' | 'reports' | 'settings';
 type NavigationItem = { id: View; label: string; icon: typeof Activity };
+const android = /Android/i.test(navigator.userAgent);
 const navigation: NavigationItem[] = [
   { id: 'workbench', label: '工作台', icon: Activity },
   { id: 'fingerprint', label: '模型指纹', icon: Fingerprint },
@@ -93,9 +95,11 @@ export function App() {
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [editing, setEditing] = useState<Endpoint | null | false>(false);
   const [confirming, setConfirming] = useState<Endpoint | null>(null);
+  const [deleting, setDeleting] = useState<Endpoint | null>(null);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(true);
   const [running, setRunning] = useState<string | null>(null);
+  const connection = useRef<AbortController | null>(null);
   const [retainBodies, setRetainBodies] = useState(() => localStorage.getItem('relayprobe-retain-bodies') === 'true');
 
   async function refresh() {
@@ -107,9 +111,28 @@ export function App() {
   useEffect(() => {
     void refresh().catch(reason => {
       setConnected(false);
-      setError(reason instanceof Error ? reason.message : '桌面桥接不可用');
+      setError(reason instanceof Error ? reason.message : '本机存储不可用');
     });
   }, []);
+
+  useEffect(() => {
+    if (!android) return;
+    function back(event: Event) {
+      const dialog = Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1);
+      const close = dialog?.querySelector<HTMLButtonElement>('button[aria-label="关闭"]');
+      if (dialog) {
+        event.preventDefault();
+        close?.click();
+      } else if (view !== 'workbench') {
+        event.preventDefault();
+        const detail = document.querySelector<HTMLButtonElement>('.report-back');
+        if (detail) detail.click();
+        else setView('workbench');
+      }
+    }
+    window.addEventListener('relayprobe-back', back);
+    return () => window.removeEventListener('relayprobe-back', back);
+  }, [view]);
 
   const sortedRuns = useMemo(() => [...runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt)), [runs]);
   const checkedCount = (check: CheckType) => sortedRuns.filter(run => run.check === check).length;
@@ -119,6 +142,9 @@ export function App() {
     await refresh();
   }
   async function runConnection(endpoint: Endpoint) {
+    if (connection.current) return;
+    const controller = new AbortController();
+    connection.current = controller;
     setRunning(endpoint.id);
     setError('');
     const probe = {
@@ -128,17 +154,11 @@ export function App() {
       const run = await runProbes({
         id: crypto.randomUUID(), check: 'connection', probes: [probe], version: 'connection-v1',
         parameters: { purpose: 'connection' }, retainBodies: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      }, desktopPlatform, new AbortController().signal, () => {});
+      }, desktopPlatform, controller.signal, () => {});
       await refresh();
       setError(run.status === 'completed' ? '' : '请求未完成');
-    } finally { setRunning(null); }
+    } finally { connection.current = null; setRunning(null); }
   }
-  async function removeEndpoint(endpoint: Endpoint) {
-    if (!window.confirm(`删除端点「${endpoint.name}」及其凭据？`)) return;
-    try { await desktopPlatform.deleteEndpoint(endpoint.id); await refresh(); setError(''); }
-    catch { setError('无法删除端点，请重试'); }
-  }
-
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand-lockup"><span className="brand-symbol"><ShieldCheck size={19} /></span><span className="brand-name">RelayProbe</span><span className="brand-build">LOCAL</span></div>
@@ -146,11 +166,11 @@ export function App() {
         const Icon = item.icon;
         return <button key={item.id} className={`nav-item ${view === item.id ? 'active' : ''}`} aria-current={view === item.id ? 'page' : undefined} onClick={() => setView(item.id)}><Icon size={17} /><span>{item.label}</span>{item.id !== 'workbench' && item.id !== 'reports' && <span className="nav-indicator" />}</button>;
       })}</nav>
-      <div className="sidebar-footer"><span className={`status-dot ${connected ? 'online' : 'offline'}`} /><span>{connected ? '本机存储' : '桌面端不可用'}</span></div>
+      <div className="sidebar-footer"><span className={`status-dot ${connected ? 'online' : 'offline'}`} /><span>{connected ? '本机存储' : '本机存储不可用'}</span></div>
     </aside>
     <main className="main-pane">
       <header className="topbar">
-        <div className="breadcrumb"><span>RelayProbe</span><span className="breadcrumb-slash">/</span><strong>{navigation.find(item => item.id === view)?.label}</strong></div>
+        <div className="breadcrumb"><span className={android ? 'android-brand' : undefined}>{android && <ShieldCheck size={17} />}RelayProbe</span><span className="breadcrumb-slash">/</span><strong>{navigation.find(item => item.id === view)?.label}</strong></div>
         <div className="topbar-meta"><span className="environment-indicator"><span className={`status-dot ${connected ? 'online' : 'offline'}`} />{connected ? '本地运行' : '未连接'}</span></div>
       </header>
       {view === 'fingerprint' ? <FingerprintView endpoints={endpoints} platform={desktopPlatform} defaultRetainBodies={retainBodies} onRunComplete={refresh} />
@@ -167,10 +187,10 @@ export function App() {
         <section className="section-block">
           <header className="section-title"><div><h2>活动端点</h2><span className="section-count">{endpoints.length.toString().padStart(2, '0')}</span></div><button className="button subtle" onClick={() => setEditing(null)} disabled={!connected}><Plus size={15} />端点</button></header>
           <div className="endpoint-table">
-            {endpoints.length === 0 ? <div className="empty-row"><span className="empty-rule" /><p>{connected ? '尚无端点' : '桌面运行时不可用'}</p><button className="text-action" onClick={() => setEditing(null)} disabled={!connected}>创建端点<ArrowRight size={14} /></button></div> : endpoints.map(endpoint => <article className="endpoint-row" key={endpoint.id}>
+            {endpoints.length === 0 ? <div className="empty-row"><span className="empty-rule" /><p>{connected ? '尚无端点' : '本机存储不可用'}</p><button className="text-action" onClick={() => setEditing(null)} disabled={!connected}>创建端点<ArrowRight size={14} /></button></div> : endpoints.map(endpoint => <article className="endpoint-row" key={endpoint.id}>
               <div className="endpoint-main"><span className="endpoint-glyph"><Radio size={17} /></span><div className="endpoint-identity"><strong>{endpoint.name}</strong><span className="endpoint-url">{endpoint.baseUrl}</span></div></div>
               <div className="endpoint-meta"><span className="model-label">{endpoint.model}</span><span className="protocol-label">{endpoint.protocol}</span></div>
-              <div className="endpoint-actions"><button className="icon-button test-action" title="模拟连接" aria-label="模拟连接" disabled={running === endpoint.id} onClick={() => setConfirming(endpoint)}><ArrowRight size={16} /></button><button className="icon-button" title="编辑端点" aria-label="编辑端点" onClick={() => setEditing(endpoint)}><Settings2 size={16} /></button><button className="icon-button danger-action" title="删除端点" aria-label="删除端点" onClick={() => void removeEndpoint(endpoint)}><Trash2 size={16} /></button></div>
+              <div className="endpoint-actions"><button className="icon-button test-action" title="模拟连接" aria-label="模拟连接" disabled={running === endpoint.id} onClick={() => setConfirming(endpoint)}><ArrowRight size={16} /></button><button className="icon-button" title="编辑端点" aria-label="编辑端点" onClick={() => setEditing(endpoint)}><Settings2 size={16} /></button><button className="icon-button danger-action" title="删除端点" aria-label="删除端点" onClick={() => setDeleting(endpoint)}><Trash2 size={16} /></button></div>
             </article>)}
           </div>
         </section>
@@ -189,5 +209,10 @@ export function App() {
     </main>
     {editing !== false && <EndpointForm key={editing?.id ?? 'new'} initial={editing ?? undefined} onClose={() => setEditing(false)} onSave={saveEndpoint} />}
     {confirming && <PreviewDialog endpoint={confirming} onClose={() => setConfirming(null)} onConfirm={() => runConnection(confirming)} />}
+    {deleting && <DeleteConfirm title="删除端点" message={`删除「${deleting.name}」及其凭据？`} onClose={() => setDeleting(null)} onDelete={async () => {
+      await desktopPlatform.deleteEndpoint(deleting.id);
+      setEndpoints(previous => previous.filter(endpoint => endpoint.id !== deleting.id));
+      setError('');
+    }} />}
   </div>;
 }

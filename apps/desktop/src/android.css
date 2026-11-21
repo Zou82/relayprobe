@@ -1,0 +1,37 @@
+.android :is(.button, .icon-button, .text-action, .protocol-field label, .check-control, .field input, .field select, summary) {
+  min-height: 48px;
+}
+.android .icon-button { width: 48px; }
+.android :is(.field input, .field select) { font-size: 16px; }
+.android .check-control input { width: 18px; height: 18px; flex: none; }
+.android .switch-control { display: grid; min-width: 48px; min-height: 48px; place-items: center; }
+.android summary { align-content: center; }
+.android :is(.status-note, .form-error, .inline-error, .dialog strong, summary) { overflow-wrap: anywhere; }
+.android .nav-item { touch-action: manipulation; }
+.android .android-brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; color: var(--green); }
+.android .billing-table-scroll { overscroll-behavior-inline: contain; }
+
+@media (max-width: 760px) {
+  .android body { min-width: 0; }
+  .android .sidebar {
+    position: fixed; inset: auto 0 0; height: auto; padding: 4px 3px;
+    border: 0; border-top: 1px solid var(--line); box-shadow: 0 -4px 18px rgb(23 36 36 / 6%);
+  }
+  .android .brand-lockup { display: none; }
+  .android .main-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; overflow: visible; }
+  .android .nav-item { flex-direction: column; min-width: 0; min-height: 54px; gap: 4px; padding: 3px 1px; text-align: center; }
+  .android .nav-item span:not(.nav-indicator) { font-size: 10px; }
+  .android .nav-item svg { width: 19px; height: 19px; flex: none; }
+  .android .main-pane { padding-bottom: 76px; }
+  .android .topbar { height: 49px; }
+  .android .page-heading { align-items: center; }
+  .android .button { font-size: 13px; }
+  .android .modal-backdrop { place-items: end center; padding: 0; }
+  .android .dialog { width: 100%; max-width: 560px; max-height: 96dvh; padding: 16px; border-radius: 8px 8px 0 0; overscroll-behavior: contain; }
+  .android .dialog-footer { position: sticky; bottom: -16px; margin-inline: -16px; padding: 10px 16px; background: #fcfdfd; }
+  .android .preview-grid strong { white-space: normal; }
+  .android .pelican-results { grid-template-columns: minmax(0, 1fr); }
+  .android .history-timing { display: block; grid-column: 2 / 4; grid-row: 2; white-space: normal; }
+  .android .history-row { padding-block: 9px; row-gap: 4px; }
+  .android:has(.modal-backdrop) body { overflow: hidden; }
+}

@@ -10,7 +10,10 @@ playwright-report/
 *.sqlite*
 .worktrees/
 apps/desktop/public/bank/
-apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/gen/*
+!apps/desktop/src-tauri/gen/android/
+*.jks
+*.keystore
 
 # Local configuration and secrets
 .env

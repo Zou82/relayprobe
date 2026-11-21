@@ -16,6 +16,8 @@
     "dev": "npm run dev --workspace=@relayprobe/desktop",
     "desktop:dev": "npm run tauri --workspace=@relayprobe/desktop -- dev",
     "desktop:build": "npm run tauri --workspace=@relayprobe/desktop -- build -- --locked",
+    "android:build": "npm run tauri --workspace=@relayprobe/desktop -- android build --apk --target aarch64 --ci -- --locked",
+    "android:debug": "npm run tauri --workspace=@relayprobe/desktop -- android build --debug --apk --target aarch64 --target x86_64 --ci -- --locked",
     "verify:core-boundaries": "node scripts/check-core-boundaries.mjs",
     "test:e2e": "playwright test"
   },

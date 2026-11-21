@@ -136,6 +136,7 @@ input[type=radio], input[type=checkbox] { accent-color: #20805f; }
 .inline-error, .form-error { color: #9c4f3e; font-size: 11px; }
 .inline-error { margin: -18px 0 17px; }
 .form-error { margin: 10px 0 0; }
+.delete-confirm-message { color: #374541; font-size: 14px; overflow-wrap: anywhere; }
 
 @keyframes settle { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }

@@ -5,7 +5,7 @@ mod vault;
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{collections::HashMap, sync::{LazyLock, Mutex}, time::Duration};
 use store::{Endpoint, EndpointDraft};
 use tauri::{ipc::Channel, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -16,10 +16,68 @@ use uuid::Uuid;
 struct AppState {
     database: Mutex<Connection>,
     client: reqwest::Client,
-    active: Mutex<HashMap<String, CancellationToken>>,
+    vault: vault::Vault,
 }
 
 type AppResult<T> = Result<T, &'static str>;
+
+struct ActiveRequests {
+    foreground: bool,
+    tokens: HashMap<String, CancellationToken>,
+}
+
+impl Default for ActiveRequests {
+    fn default() -> Self {
+        Self { foreground: true, tokens: HashMap::new() }
+    }
+}
+
+impl ActiveRequests {
+    fn start(&mut self, id: &str) -> AppResult<CancellationToken> {
+        if !self.foreground { return Err("cancelled"); }
+        if self.tokens.contains_key(id) { return Err("request_failed"); }
+        let token = CancellationToken::new();
+        self.tokens.insert(id.to_owned(), token.clone());
+        Ok(token)
+    }
+
+    #[cfg(any(test, target_os = "android"))]
+    fn set_foreground(&mut self, foreground: bool) {
+        self.foreground = foreground;
+        if !foreground {
+            for token in self.tokens.values() { token.cancel(); }
+        }
+    }
+}
+
+static REQUESTS: LazyLock<Mutex<ActiveRequests>> = LazyLock::new(|| Mutex::new(ActiveRequests {
+    foreground: !cfg!(target_os = "android"), tokens: HashMap::new(),
+}));
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_relayprobe_desktop_MainActivity_setProbeForeground(
+    _env: *mut std::ffi::c_void, _activity: *mut std::ffi::c_void, foreground: u8,
+) {
+    if let Ok(mut requests) = REQUESTS.lock() { requests.set_foreground(foreground != 0); }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn background_cancels_active_requests_and_rejects_new_ones_until_resume() {
+        let mut requests = ActiveRequests::default();
+        let first = requests.start("first").unwrap();
+        requests.set_foreground(false);
+        assert!(first.is_cancelled());
+        assert_eq!(requests.start("second").unwrap_err(), "cancelled");
+        requests.set_foreground(true);
+        assert!(!requests.start("second").unwrap().is_cancelled());
+        assert!(first.is_cancelled());
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,24 +101,19 @@ async fn send_probe(state: State<'_, AppState>, request: WireRequest, on_progres
         {
             return Err("endpoint_changed");
         }
-        let secret = vault::read(&profile.credential_ref)?.ok_or("credential_missing")?;
+        let secret = state.vault.read(&profile.credential_ref)?.ok_or("credential_missing")?;
         (url, secret)
     };
-    let token = CancellationToken::new();
-    {
-        let mut active = state.active.lock().map_err(|_| "request_failed")?;
-        if active.contains_key(&request.request_id) { return Err("request_failed"); }
-        active.insert(request.request_id.clone(), token.clone());
-    }
+    let token = REQUESTS.lock().map_err(|_| "request_failed")?.start(&request.request_id)?;
     let result = transport::send(&state.client, url.as_str(), request.protocol, &request.body, &secret,
         Duration::from_millis(request.timeout_ms), token, |bytes| { let _ = on_progress.send(bytes); }).await;
-    state.active.lock().map_err(|_| "request_failed")?.remove(&request.request_id);
+    REQUESTS.lock().map_err(|_| "request_failed")?.tokens.remove(&request.request_id);
     result
 }
 
 #[tauri::command]
-fn cancel_request(state: State<'_, AppState>, request_id: String) -> AppResult<()> {
-    if let Some(token) = state.active.lock().map_err(|_| "request_failed")?.get(&request_id) { token.cancel(); }
+fn cancel_request(request_id: String) -> AppResult<()> {
+    if let Some(token) = REQUESTS.lock().map_err(|_| "request_failed")?.tokens.get(&request_id) { token.cancel(); }
     Ok(())
 }
 
@@ -77,15 +130,15 @@ fn seal(value: Value, secret: &str) -> Value {
 }
 
 #[tauri::command]
-fn seal_evidence(state: State<'_, AppState>, profile_id: String, value: Value) -> AppResult<Value> {
+async fn seal_evidence(state: State<'_, AppState>, profile_id: String, value: Value) -> AppResult<Value> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     let profile = store::endpoint(&database, &profile_id)?.ok_or("credential_missing")?;
-    let secret = vault::read(&profile.credential_ref)?.ok_or("credential_missing")?;
+    let secret = state.vault.read(&profile.credential_ref)?.ok_or("credential_missing")?;
     Ok(seal(value, &secret))
 }
 
 #[tauri::command]
-fn save_endpoint(state: State<'_, AppState>, endpoint: EndpointDraft, new_key: Option<String>) -> AppResult<Endpoint> {
+async fn save_endpoint(state: State<'_, AppState>, endpoint: EndpointDraft, new_key: Option<String>) -> AppResult<Endpoint> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     let old = match &endpoint.id {
         Some(id) => Some(store::endpoint(&database, id)?.ok_or("endpoint_changed")?),
@@ -94,7 +147,7 @@ fn save_endpoint(state: State<'_, AppState>, endpoint: EndpointDraft, new_key: O
     let id = old.as_ref().map_or_else(|| Uuid::new_v4().to_string(), |profile| profile.id.clone());
     let reference = old.as_ref().map_or_else(|| Uuid::new_v4().to_string(), |profile| profile.credential_ref.clone());
     let profile = endpoint.into_endpoint(id, reference)?;
-    let previous_secret = vault::read(&profile.credential_ref)?;
+    let previous_secret = state.vault.read(&profile.credential_ref)?;
     if let Some(secret) = &new_key {
         if secret.is_empty() || secret.len() > 2048 || !secret.bytes().all(|b| (0x21..=0x7e).contains(&b)) { return Err("invalid_credential"); }
     } else {
@@ -103,13 +156,13 @@ fn save_endpoint(state: State<'_, AppState>, endpoint: EndpointDraft, new_key: O
         if previous_secret.is_none() || old_origin != Some(new_origin) { return Err("credential_required"); }
     }
     if let Some(secret) = new_key.as_deref() {
-        vault::write(&profile.credential_ref, secret)?;
+        state.vault.write(&profile.credential_ref, secret)?;
     }
     if let Err(error) = store::save_endpoint(&database, &profile) {
         if new_key.is_some() {
             match previous_secret.as_deref() {
-                Some(secret) => vault::write(&profile.credential_ref, secret)?,
-                None => vault::remove(&profile.credential_ref)?,
+                Some(secret) => state.vault.write(&profile.credential_ref, secret)?,
+                None => state.vault.remove(&profile.credential_ref)?,
             }
         }
         return Err(error);
@@ -118,34 +171,34 @@ fn save_endpoint(state: State<'_, AppState>, endpoint: EndpointDraft, new_key: O
 }
 
 #[tauri::command]
-fn list_endpoints(state: State<'_, AppState>) -> AppResult<Vec<Endpoint>> {
+async fn list_endpoints(state: State<'_, AppState>) -> AppResult<Vec<Endpoint>> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     store::endpoints(&database)
 }
 
 #[tauri::command]
-fn delete_endpoint(state: State<'_, AppState>, id: String) -> AppResult<()> {
+async fn delete_endpoint(state: State<'_, AppState>, id: String) -> AppResult<()> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
-    if let Some(endpoint) = store::endpoint(&database, &id)? { vault::remove(&endpoint.credential_ref)?; }
+    if let Some(endpoint) = store::endpoint(&database, &id)? { state.vault.remove(&endpoint.credential_ref)?; }
     database.execute("DELETE FROM endpoints WHERE id = ?1", [&id]).map_err(|_| "storage_error")?;
     Ok(())
 }
 
 #[tauri::command]
-fn remove_credential(state: State<'_, AppState>, endpoint_id: String) -> AppResult<()> {
+async fn remove_credential(state: State<'_, AppState>, endpoint_id: String) -> AppResult<()> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     let profile = store::endpoint(&database, &endpoint_id)?.ok_or("endpoint_changed")?;
-    vault::remove(&profile.credential_ref)
+    state.vault.remove(&profile.credential_ref)
 }
 
 #[tauri::command]
-fn save_run(state: State<'_, AppState>, mut run: Value) -> AppResult<()> {
+async fn save_run(state: State<'_, AppState>, mut run: Value) -> AppResult<()> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     if run.get("schemaVersion").and_then(Value::as_u64) != Some(1) { return Err("invalid_run"); }
     let id = run.get("id").and_then(Value::as_str).filter(|id| Uuid::parse_str(id).is_ok()).ok_or("invalid_run")?.to_owned();
     let started = run.get("startedAt").and_then(Value::as_str).filter(|value| value.len() <= 64).ok_or("invalid_run")?.to_owned();
     for profile in store::endpoints(&database)? {
-        if let Some(secret) = vault::read(&profile.credential_ref)? { run = seal(run, &secret); }
+        if let Some(secret) = state.vault.read(&profile.credential_ref)? { run = seal(run, &secret); }
     }
     let fields = run.as_object_mut().ok_or("invalid_run")?;
     fields.retain(|key, _| matches!(key.as_str(), "schemaVersion" | "id" | "check" | "status" | "startedAt" | "finishedAt" | "timeZone" | "targets" | "version" | "parameters" | "estimatedRequests" | "actualRequests" | "requests" | "evidence"));
@@ -156,19 +209,19 @@ fn save_run(state: State<'_, AppState>, mut run: Value) -> AppResult<()> {
 }
 
 #[tauri::command]
-fn list_runs(state: State<'_, AppState>) -> AppResult<Vec<Value>> {
+async fn list_runs(state: State<'_, AppState>) -> AppResult<Vec<Value>> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     store::runs(&database)
 }
 
 #[tauri::command]
-fn clear_runs(state: State<'_, AppState>) -> AppResult<()> {
+async fn clear_runs(state: State<'_, AppState>) -> AppResult<()> {
     state.database.lock().map_err(|_| "storage_error")?.execute("DELETE FROM runs", []).map_err(|_| "storage_error")?;
     Ok(())
 }
 
 #[tauri::command]
-fn save_rate_card(state: State<'_, AppState>, mut card: Value) -> AppResult<Value> {
+async fn save_rate_card(state: State<'_, AppState>, mut card: Value) -> AppResult<Value> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     let id = card.get("id").and_then(Value::as_str)
         .filter(|id| Uuid::parse_str(id).is_ok()).ok_or("invalid_rate_card")?.to_owned();
@@ -176,7 +229,7 @@ fn save_rate_card(state: State<'_, AppState>, mut card: Value) -> AppResult<Valu
         .map_err(|_| "storage_error")?;
     card["version"] = Value::from(version);
     for profile in store::endpoints(&database)? {
-        if let Some(secret) = vault::read(&profile.credential_ref)? {
+        if let Some(secret) = state.vault.read(&profile.credential_ref)? {
             if seal(card.clone(), &secret) != card { return Err("invalid_rate_card"); }
         }
     }
@@ -187,13 +240,13 @@ fn save_rate_card(state: State<'_, AppState>, mut card: Value) -> AppResult<Valu
 }
 
 #[tauri::command]
-fn list_rate_cards(state: State<'_, AppState>) -> AppResult<Vec<Value>> {
+async fn list_rate_cards(state: State<'_, AppState>) -> AppResult<Vec<Value>> {
     let database = state.database.lock().map_err(|_| "storage_error")?;
     store::rate_cards(&database)
 }
 
 #[tauri::command]
-fn delete_rate_card(state: State<'_, AppState>, id: String) -> AppResult<()> {
+async fn delete_rate_card(state: State<'_, AppState>, id: String) -> AppResult<()> {
     state.database.lock().map_err(|_| "storage_error")?.execute("DELETE FROM rate_cards WHERE id = ?1", [&id]).map_err(|_| "storage_error")?;
     Ok(())
 }
@@ -206,27 +259,47 @@ async fn export_file(app: tauri::AppHandle, state: State<'_, AppState>, name: St
     {
         let database = state.database.lock().map_err(|_| "storage_error")?;
         for profile in store::endpoints(&database)? {
-            if let Some(secret) = vault::read(&profile.credential_ref)? { contents = transport::redact_body(&contents, &secret); }
+            if let Some(secret) = state.vault.read(&profile.credential_ref)? { contents = transport::redact_body(&contents, &secret); }
         }
     }
-    let file = app.dialog().file().set_file_name(name).blocking_save_file();
+    let extension = name.rsplit_once('.').ok_or("invalid_export")?.1.to_owned();
+    let file = app.dialog().file().add_filter("RelayProbe", &[&extension]).set_file_name(name).blocking_save_file();
     let Some(path) = file else { return Ok("cancelled"); };
+    #[cfg(target_os = "android")]
+    {
+        use std::io::Write;
+        use tauri_plugin_fs::{FsExt, OpenOptions};
+        let mut options = OpenOptions::new();
+        options.write(true).truncate(true);
+        app.fs().open(path, options).and_then(|mut file| file.write_all(contents.as_bytes()))
+            .map_err(|_| "export_failed")?;
+    }
+    #[cfg(not(target_os = "android"))]
     std::fs::write(path.into_path().map_err(|_| "export_failed")?, contents).map_err(|_| "export_failed")?;
     Ok("saved")
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_fs::init()).plugin(vault::plugin());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             let database = store::open(&directory.join("relayprobe.sqlite"))?;
-            app.manage(AppState { database: Mutex::new(database), client: transport::client()?, active: Mutex::default() });
+            #[cfg(target_os = "android")]
+            let vault = app.state::<vault::Vault>().inner().clone();
+            #[cfg(not(target_os = "android"))]
+            let vault = vault::Vault;
+            app.manage(AppState { database: Mutex::new(database), client: transport::client()?, vault });
             let config = &app.config().app.windows[0];
             tauri::WebviewWindowBuilder::from_config(app, config)?
                 .on_navigation(|url| {
-                    let local = url.scheme() == "http" && url.host_str() == Some("tauri.localhost") && url.port().is_none();
+                    let scheme = if cfg!(target_os = "android") { "https" } else { "http" };
+                    let local = url.scheme() == scheme && url.host_str() == Some("tauri.localhost") && url.port().is_none();
                     let dev = cfg!(debug_assertions) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(1420);
                     local || dev
                 })
@@ -238,5 +311,5 @@ pub fn run() {
             delete_endpoint, remove_credential, save_run, list_runs, clear_runs, export_file,
             save_rate_card, list_rate_cards, delete_rate_card])
         .run(tauri::generate_context!())
-        .expect("RelayProbe desktop initialization failed");
+        .expect("RelayProbe initialization failed");
 }

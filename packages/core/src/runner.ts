@@ -38,6 +38,7 @@ export async function runProbes(
     estimatedRequests: prepared.length, actualRequests: 0, requests: [],
   };
   let sequence = 0;
+  let cancelled = false;
   const emit = (event: EventPayload) => onEvent({ ...event, runId: input.id, sequence: ++sequence });
   emit({ kind: 'run-started', estimatedRequests: run.estimatedRequests });
   for (const { wire } of prepared) {
@@ -78,9 +79,13 @@ export async function runProbes(
     };
     run.requests.push(request);
     emit({ kind: 'request-settled', request });
+    if (request.status === 'cancelled') {
+      cancelled = true;
+      break;
+    }
   }
   const done = run.requests.filter(request => request.status === 'success').length;
-  run.status = signal.aborted ? 'cancelled' : !done ? 'failed' : done === prepared.length ? 'completed' : 'partial';
+  run.status = signal.aborted || cancelled ? 'cancelled' : !done ? 'failed' : done === prepared.length ? 'completed' : 'partial';
   run.finishedAt = new Date().toISOString();
   input.finalize?.(run);
   await platform.saveRun(projectReport(run, { responseText: input.retainBodies, svg: input.retainBodies }));

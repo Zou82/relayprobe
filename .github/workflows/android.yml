@@ -1,0 +1,41 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/android, main]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'vendor/**'
+      - 'scripts/**'
+      - '*.json'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sdkmanager 'platforms;android-36' 'platforms;android-37.0' 'ndk;27.1.12297006'
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: npm ci
+      - run: npm test
+      - run: NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" npm run android:debug
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RelayProbe-Android-debug
+          path: apps/desktop/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

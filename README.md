@@ -9,6 +9,8 @@ RelayProbe 是一个在本机运行的 Windows API 中转站核验工作台。�
 
 ## 本地运行
 
+Android 版与 Windows 版共享核验逻辑和报告格式。手机端构建、安装和兼容范围见 [Android 构建说明](docs/release/android.md)。
+
 在 Windows 上准备 Node.js 24、Rust MSVC、C++ Build Tools 和 WebView2。
 
 ```powershell

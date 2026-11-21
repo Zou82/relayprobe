@@ -59,3 +59,22 @@ test('normalizes HTTP errors and preserves successes without retrying', async ()
   expect(run.requests[1]).toMatchObject({ status: 'success', completion: { text: 'ok' } });
   expect(JSON.stringify(run)).not.toContain('arbitrary');
 });
+
+test('native cancellation stops the whole batch even without a JavaScript abort', async () => {
+  const dispatched: string[] = [];
+  const platform = createMemoryPlatform(async request => {
+    dispatched.push(request.requestId);
+    throw 'cancelled';
+  });
+  const endpoint = await platform.saveEndpoint({
+    name: 'Fixture', baseUrl: 'https://relay.example', model: 'm', protocol: 'chat',
+    allowLocalHttp: false, timeoutMs: 5000, tokenizer: 'unsupported',
+  }, 'test-key');
+  const run = await runProbes({
+    id: 'r3', check: 'billing', version: 'fixture', parameters: {}, retainBodies: false, timeZone: 'UTC',
+    probes: ['first', 'second'].map(id => ({ id, endpoint, prompt: 'test', stream: false, maxOutputTokens: 10 })),
+  }, platform, new AbortController().signal, () => {});
+  expect(dispatched).toEqual(['first']);
+  expect(run.status).toBe('cancelled');
+  expect(run.requests.map(request => request.status)).toEqual(['cancelled']);
+});

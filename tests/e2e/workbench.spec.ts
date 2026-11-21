@@ -33,3 +33,21 @@ test('fits a 360px workbench with motion disabled', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '工作台' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
+
+test('requires explicit confirmation in the app before deleting an endpoint', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '添加端点' }).click();
+  await page.getByLabel('名称').fill('Delete fixture');
+  await page.getByLabel('Base URL').fill('https://fixture.example/v1');
+  await page.getByLabel('标称模型').fill('fixture-model');
+  await page.getByLabel('API Key').fill('fixture-key');
+  await page.getByRole('button', { name: '保存端点' }).click();
+  const row = page.locator('.endpoint-row').filter({ hasText: 'Delete fixture' });
+  await row.getByRole('button', { name: '删除端点' }).click();
+  const dialog = page.getByRole('dialog', { name: '删除端点' });
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: '删除端点' }).click();
+  await dialog.getByRole('button', { name: '确认删除' }).click();
+  await expect(row).toHaveCount(0);
+});
