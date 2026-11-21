@@ -1,0 +1,22 @@
+{
+  "name": "@relayprobe/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@relayprobe/bank": "0.1.0",
+    "@relayprobe/platform": "0.1.0",
+    "@relayprobe/schema": "0.1.0",
+    "gpt-tokenizer": "^4.1.2",
+    "saxes": "^6.0.0",
+    "zod": "^4.6.7"
+  }
+}

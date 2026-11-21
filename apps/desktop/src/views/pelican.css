@@ -1,0 +1,23 @@
+.pelican-view { max-width: 1050px; }
+.pelican-prompt { display: grid; gap: 7px; border-block: 1px solid var(--line); padding: 13px 0; font-size: 12px; }
+.pelican-prompt span { color: var(--muted); font: 10px var(--mono); }
+.pelican-prompt code { font-family: var(--mono); overflow-wrap: anywhere; }
+.pelican-targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; padding-top: 15px; }
+.pelican-targets select { width: 100%; min-height: 35px; padding: 5px 8px; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 4px; font-family: inherit; font-size: 12px; }
+.pelican-targets .check-control { grid-column: 1 / -1; justify-self: start; }
+.pelican-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 12px; }
+.pelican-result { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: #fbfdfc; overflow: hidden; }
+.pelican-result-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+.pelican-result-heading > div { min-width: 0; display: grid; gap: 4px; }
+.pelican-result-heading h3 { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.pelican-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; margin: 0; padding: 12px; font-size: 11px; }
+.pelican-facts dt { color: var(--muted); }
+.pelican-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pelican-result-controls { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-block: 1px solid var(--line); }
+.pelican-result-controls .button { width: 33px; min-height: 31px; padding: 0; border-color: transparent; }
+.pelican-result-controls .button[aria-pressed='true'] { background: var(--mint); color: var(--green); }
+.pelican-download { margin-left: auto; }
+.pelican-export-error { padding: 0 12px; }
+.pelican-output { min-height: 286px; background: white; }
+.pelican-result pre, .pelican-request-details pre { max-width: 100%; max-height: 286px; margin: 0; overflow: auto; padding: 10px 12px; font: 11px/1.55 var(--mono); }
+.pelican-request-details { padding: 7px 0; color: #465450; font-size: 11px; overflow-wrap: anywhere; }

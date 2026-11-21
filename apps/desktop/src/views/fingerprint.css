@@ -1,0 +1,23 @@
+.fingerprint-view .fingerprint-section { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+.fingerprint-view .section-title { flex-wrap: wrap; gap: 8px; }
+.fingerprint-view select { min-height: 34px; min-width: 0; max-width: 370px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: white; color: #34443f; }
+.fingerprint-model { overflow-wrap: anywhere; font: 11px var(--mono); }
+.fingerprint-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fingerprint-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
+.fingerprint-results h3 { margin: 3px 0 9px; color: #4c6159; font-size: 12px; }
+.fingerprint-verdict { color: #315f4e; font-size: 13px; }
+.fingerprint-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: 11px; }
+.fingerprint-details dt { color: #60746b; }
+.fingerprint-details dd { margin: 0; overflow-wrap: anywhere; }
+.fingerprint-ranking, .fingerprint-requests { margin: 0; padding: 0; list-style: none; font-size: 11px; }
+.fingerprint-ranking { counter-reset: ranking; }
+.fingerprint-ranking li { display: grid; grid-template-columns: 17px minmax(0, 1fr) max-content; gap: 8px; border-bottom: 1px solid var(--line); padding: 7px 0; overflow-wrap: anywhere; }
+.fingerprint-ranking li::before { counter-increment: ranking; content: counter(ranking, decimal-leading-zero); color: #637c70; }
+.fingerprint-ranking small { font: inherit; font-variant-numeric: tabular-nums; }
+.fingerprint-requests li { display: grid; grid-template-columns: max-content minmax(38px, 1fr) max-content max-content; align-items: baseline; gap: 4px 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.fingerprint-requests small { grid-column: 1 / -1; color: #60746b; font-size: 10px; overflow-wrap: anywhere; }
+.fingerprint-metadata { margin-top: 12px; font-size: 11px; }
+.fingerprint-metadata summary { padding: 6px 0; cursor: pointer; color: #566e63; }
+@media (max-width: 620px) {
+  .fingerprint-results { grid-template-columns: minmax(0, 1fr); }
+}

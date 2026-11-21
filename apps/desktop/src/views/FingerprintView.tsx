@@ -1,0 +1,192 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Fingerprint, RefreshCw, Square, X } from 'lucide-react';
+import { BANK_FILES, FINGERPRINT_CHALLENGE_IDS } from '@relayprobe/bank/manifest';
+import type { Platform } from '@relayprobe/platform';
+import type { Endpoint, RequestResult, RunEvent } from '@relayprobe/schema';
+import type { FingerprintAssets } from '@relayprobe/schema/fingerprint';
+import { countFingerprintNumbers, runFingerprintRound } from '@relayprobe/core/fingerprint/index';
+import { FingerprintResults } from '../components/FingerprintResults';
+import './fingerprint.css';
+
+type Result = Awaited<ReturnType<typeof runFingerprintRound>>;
+type Preview = { endpoint: Endpoint; retainBodies: boolean; roundIndex: 1 | 2; first?: Result };
+type RequestSummary = {
+  state: 'running' | RequestResult['status'];
+  elapsedMs?: number;
+  receivedBytes?: number;
+  parsedNumbers?: number;
+  responseModel?: string;
+  errorCode?: string;
+};
+type Progress = {
+  runId: string;
+  requests: Record<string, RequestSummary>;
+};
+
+let bundledBytes: Promise<FingerprintAssets> | undefined;
+async function fetchBundledAsset(name: string): Promise<Uint8Array> {
+  const response = await fetch(`${import.meta.env.BASE_URL}bank/${name}`, { redirect: 'error' });
+  if (!response.ok) throw new Error('Fingerprint assets unavailable');
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+function loadBundledAssets(): Promise<FingerprintAssets> {
+  return bundledBytes ??= Promise.all([
+    fetchBundledAsset(BANK_FILES.bankBytes), fetchBundledAsset(BANK_FILES.detectorBytes), fetchBundledAsset(BANK_FILES.suiteBytes),
+  ]).then(([bank, detector, suite]) => ({ bank, detector, suite })).catch(error => {
+    bundledBytes = undefined;
+    throw error;
+  });
+}
+
+function applyProgress(previous: Progress | undefined, event: RunEvent): Progress | undefined {
+  if (!previous || previous.runId !== event.runId) return previous;
+  const { requests } = previous;
+  const updated = (id: string, item: RequestSummary) => ({ ...previous, requests: { ...requests, [id]: item } });
+  switch (event.kind) {
+    case 'request-started':
+      return updated(event.requestId, { state: 'running' });
+    case 'request-progress':
+      return updated(event.requestId, { ...requests[event.requestId], receivedBytes: event.receivedBytes });
+    case 'request-settled': {
+      const { id, status: state, elapsedMs, completion, errorCode } = event.request;
+      return updated(id, {
+        state, elapsedMs, errorCode, responseModel: completion?.responseModel,
+        parsedNumbers: completion ? countFingerprintNumbers(completion.text) : undefined,
+      });
+    }
+    default:
+      return previous;
+  }
+}
+
+function FingerprintProgress({ progress, result }: { progress: Progress; result?: Result }) {
+  return <section className="section-block fingerprint-section">
+    <header className="section-title"><div><h2>请求进度</h2><span className="section-count">{result?.run.actualRequests ?? Object.keys(progress.requests).length} / {FINGERPRINT_CHALLENGE_IDS.length}</span></div></header>
+    <ul className="fingerprint-requests" aria-live="polite">
+      {FINGERPRINT_CHALLENGE_IDS.map((id, index) => {
+        const request = progress.requests[`${progress.runId}-${id}`];
+        const diagnostic = result?.evidence.round.analysis.diagnostics[index];
+        const parsed = diagnostic?.parsedNumbers ?? request?.parsedNumbers;
+        const status = request?.state === 'success' ? '已收到' : request?.state === 'error' ? '请求失败' :
+          request?.state === 'cancelled' ? '已取消' : result ? '未发送' : request ? '请求中' : '等待中';
+        return <li key={id}>
+          <code>{id}</code><span>{status}</span><span>{request?.elapsedMs === undefined ? '—' : `${request.elapsedMs} ms`}</span>
+          <span>{parsed === undefined ? '—' : `${parsed} 个整数${diagnostic ? ` / 门槛 ${diagnostic.minimumNumbers}` : ''}`}</span>
+          {request?.responseModel && <small>协议回显：{request.responseModel}</small>}
+          {request?.errorCode && <small>{request.errorCode}</small>}
+          {request?.receivedBytes !== undefined && request.state === 'running' && <small>已接收 {request.receivedBytes.toLocaleString()} B</small>}
+        </li>;
+      })}
+    </ul>
+  </section>;
+}
+
+export function FingerprintView({
+  endpoints, platform, onRunComplete, defaultRetainBodies = false, loadAssets = loadBundledAssets, estimateCost,
+}: {
+  endpoints: Endpoint[];
+  platform: Platform;
+  onRunComplete?: () => void | Promise<void>;
+  defaultRetainBodies?: boolean;
+  loadAssets?: () => Promise<FingerprintAssets>;
+  estimateCost?: (endpoint: Endpoint) => string | undefined;
+}) {
+  const [selectedId, setSelectedId] = useState('');
+  const [retainBodies, setRetainBodies] = useState(defaultRetainBodies);
+  const [preview, setPreview] = useState<Preview>();
+  const [working, setWorking] = useState(false);
+  const [progress, setProgress] = useState<Progress>();
+  const [rounds, setRounds] = useState<Result[]>([]);
+  const [error, setError] = useState('');
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  const endpoint = endpoints.find(item => item.id === selectedId);
+  const first = rounds[0];
+  const last = rounds.at(-1);
+  const canRetest = !!first && rounds.length === 1 && first.run.status !== 'cancelled' &&
+    endpoint?.id === first.run.targets[0]?.endpointId && endpoint?.model === first.evidence.claimedModel;
+
+  async function confirm() {
+    if (!preview || active.current) return;
+    const plan = preview;
+    const controller = new AbortController();
+    const runId = crypto.randomUUID();
+    active.current = controller;
+    setPreview(undefined);
+    setError('');
+    setWorking(true);
+    setProgress({ runId, requests: {} });
+    if (plan.roundIndex === 1) setRounds([]);
+    try {
+      const bytes = await loadAssets();
+      const result = await runFingerprintRound({
+        runId, comparisonGroupId: plan.first?.evidence.comparisonGroupId ?? crypto.randomUUID(),
+        roundIndex: plan.roundIndex, endpoint: plan.endpoint, priorRound: plan.first?.evidence.round,
+        retainBodies: plan.retainBodies,
+      }, platform, bytes, controller.signal, event => setProgress(previous => applyProgress(previous, event)));
+      setRounds(previous => [...previous, result]);
+    } catch {
+      setError('指纹检查未能完成。请核对端点配置与本地参考库。');
+      setProgress(undefined);
+      return;
+    } finally {
+      active.current = null;
+      setWorking(false);
+    }
+    try {
+      await onRunComplete?.();
+    } catch {
+      setError('指纹结果已保存。历史记录刷新失败。');
+    }
+  }
+
+  return <div className="secondary-view fingerprint-view">
+    <section className="page-heading"><div><p className="eyebrow">MODEL FINGERPRINT</p><h1>模型指纹</h1></div></section>
+    {endpoints.length ? <section className="section-block fingerprint-section">
+      <header className="section-title"><div><h2>挑战配置</h2><span className="section-count">3 个固定请求</span></div></header>
+      <label className="field">目标端点
+        <select value={selectedId} disabled={working || Boolean(preview)} onChange={event => {
+          setSelectedId(event.target.value);
+          setRounds([]);
+          setProgress(undefined);
+          setError('');
+        }}>
+          <option value="">选择端点</option>
+          {endpoints.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      {endpoint && <p className="fingerprint-model">{endpoint.model}</p>}
+      <p className="status-note">{FINGERPRINT_CHALLENGE_IDS.join(' · ')}</p>
+      <label className="check-control"><input type="checkbox" checked={retainBodies} disabled={working || Boolean(preview)}
+        onChange={event => setRetainBodies(event.target.checked)} />将响应正文写入记录</label>
+      <div className="fingerprint-actions">
+        <button className="button primary" disabled={!endpoint || working || Boolean(preview)} onClick={() =>
+          endpoint && setPreview({ endpoint: { ...endpoint }, retainBodies, roundIndex: 1 })}><Fingerprint size={16} />开始指纹检查</button>
+        {canRetest && <button className="button quiet" disabled={working || Boolean(preview)} onClick={() =>
+          endpoint && setPreview({ endpoint: { ...endpoint }, retainBodies, roundIndex: 2, first })}><RefreshCw size={15} />发起第二轮复测</button>}
+        {working && <button className="button quiet" onClick={() => active.current?.abort()}><Square size={14} />取消运行</button>}
+      </div>
+    </section> : <section className="view-placeholder"><Fingerprint size={21} /><p className="status-note">尚无端点</p></section>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {progress && <FingerprintProgress progress={progress} result={last?.run.id === progress.runId ? last : undefined} />}
+    {rounds.map(result => <FingerprintResults key={result.run.id} {...result} />)}
+    {preview && <div className="modal-backdrop" onClick={event => { if (event.target === event.currentTarget) setPreview(undefined); }}>
+      <section className="dialog fingerprint-preview" role="dialog" aria-modal="true" aria-labelledby="fingerprint-confirm-title"
+        onKeyDown={event => { if (event.key === 'Escape') setPreview(undefined); }}>
+        <header className="dialog-header"><h2 id="fingerprint-confirm-title">确认指纹请求</h2>
+          <button autoFocus className="icon-button" aria-label="关闭" title="关闭" onClick={() => setPreview(undefined)}><X size={18} /></button>
+        </header>
+        <dl className="fingerprint-details">
+          <dt>目标端点</dt><dd>{preview.endpoint.name}</dd><dt>主机</dt><dd>{new URL(preview.endpoint.baseUrl).host}</dd>
+          <dt>协议</dt><dd>{preview.endpoint.protocol}</dd><dt>标称模型</dt><dd>{preview.endpoint.model}</dd>
+          <dt>轮次</dt><dd>第 {preview.roundIndex} 轮</dd><dt>预计请求</dt><dd>{FINGERPRINT_CHALLENGE_IDS.length} 次</dd>
+          <dt>预算估算</dt><dd>{estimateCost?.(preview.endpoint) ?? '未知'}</dd>
+        </dl>
+        <footer className="dialog-footer"><button className="button quiet" onClick={() => setPreview(undefined)}>返回</button>
+          <button className="button primary" onClick={() => void confirm()}>确认发送<ArrowRight size={15} /></button></footer>
+      </section>
+    </div>}
+  </div>;
+}

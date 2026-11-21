@@ -1,0 +1,16 @@
+{
+  "productName": "RelayProbe",
+  "version": "0.1.0",
+  "identifier": "com.relayprobe.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --host 127.0.0.1 --port 1420",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "RelayProbe", "width": 1160, "height": 790, "minWidth": 420, "minHeight": 520, "create": false }],
+    "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" }
+  },
+  "bundle": { "active": true, "targets": ["msi"], "icon": ["icons/icon.ico"] }
+}

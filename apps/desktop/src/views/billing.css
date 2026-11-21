@@ -1,0 +1,20 @@
+.billing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.billing-fields .field { min-width: 0; }
+.billing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.billing-actions .button[aria-pressed='true'] { background: var(--mint); color: var(--green); }
+.billing-rate-bar { justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.billing-table-scroll { width: 100%; overflow: auto; }
+.billing-table { width: 100%; border-collapse: collapse; text-align: start; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.billing-table th, .billing-table td { padding: 11px 9px; border-bottom: 1px solid var(--line); text-align: start; }
+.billing-table thead th { color: #657572; font-weight: 600; }
+.billing-raw { padding: 10px 0; border-bottom: 1px solid var(--line); color: #50655f; font-size: 12px; }
+.billing-raw summary { cursor: pointer; }
+.billing-raw pre { max-height: 200px; overflow: auto; padding: 10px; background: #edf2f0; }
+.billing-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; overflow-wrap: anywhere; color: #426758; font-size: 12px; }
+.billing-amount strong { font: 650 15px var(--mono); }
+.billing-rate-dialog { width: min(100%, 770px); }
+.rate-table input, .rate-table select { width: 100%; min-width: 64px; min-height: 30px; font-size: 11px; }
+.rate-table th, .rate-table td { padding: 5px 4px; }
+.billing-fallbacks { margin-top: 12px; }
+.charge-evidence .field small { overflow-wrap: anywhere; }
+@media (max-width: 440px) { .billing-fields { grid-template-columns: minmax(0, 1fr); } }

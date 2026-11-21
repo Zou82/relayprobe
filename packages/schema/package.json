@@ -1,0 +1,17 @@
+{
+  "name": "@relayprobe/schema",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "npm run typecheck"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

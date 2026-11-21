@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test';
+
+test('confirms a three-tier audit and retains its rate snapshot and charge attribution in history', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '添加端点' }).click();
+  await page.getByLabel('名称').fill('Billing Fixture');
+  await page.getByLabel('Base URL').fill('https://fixture.example/v1');
+  await page.getByLabel('标称模型').fill('test-model');
+  await page.getByLabel('API Key').fill('fixture-key-for-billing');
+  await page.getByRole('button', { name: '保存端点' }).click();
+  await expect(page.getByText('Billing Fixture')).toBeVisible();
+  await page.getByRole('navigation').getByRole('button', { name: '计费核验' }).click();
+  await page.getByLabel('本地分词器').selectOption('cl100k_base');
+  await page.getByRole('button', { name: '编辑费率' }).click();
+  await page.getByLabel('总输入单价').fill('1');
+  await page.getByLabel('输出单价', { exact: true }).fill('2');
+  await page.getByRole('button', { name: '保存费率' }).click();
+  await expect(page.getByText('USD · v1')).toBeVisible();
+  await page.getByRole('button', { name: '开始核验' }).click();
+  const dialog = page.getByRole('dialog', { name: '确认计费请求' });
+  await expect(dialog.getByText('3 次')).toBeVisible();
+  await dialog.getByRole('button', { name: '返回' }).click();
+  await expect(page.getByRole('table', { name: '用量对照' })).toHaveCount(0);
+  await page.getByRole('button', { name: '开始核验' }).click();
+  await dialog.getByRole('button', { name: '确认发送' }).click();
+  await expect(page.getByRole('table', { name: '用量对照' }).locator('tbody tr')).toHaveCount(3);
+  await expect(page.getByText('实扣未核验', { exact: true })).toBeVisible();
+  await page.getByLabel('消费流水 CSV').setInputFiles({ name: 'invalid.csv', mimeType: 'text/csv', buffer: Buffer.from('amount\nwrong') });
+  await expect(page.getByRole('alert')).toContainText('CSV');
+  await page.getByLabel('消费流水 CSV').setInputFiles({ name: 'outside.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('timestamp,amount,currency\n2020-01-01T00:00:00Z,0.2,USD') });
+  await expect(page.getByText('扣款无法归因', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '保存对账摘要' }).click();
+  await expect(page.getByRole('button', { name: '已保存' })).toBeVisible();
+  await page.getByRole('navigation').getByRole('button', { name: '报告' }).click();
+  await page.getByLabel('模块').selectOption('billing');
+  await page.getByRole('button', { name: /Billing Fixture/ }).click();
+  await expect(page.getByRole('heading', { name: '运行详情' })).toBeVisible();
+  await expect(page.getByText('扣款无法归因', { exact: true })).toBeVisible();
+  await page.getByLabel('包含已保存正文').check();
+  await page.getByText('请求 1 · 已响应', { exact: false }).click();
+  await expect(page.locator('details[open] pre')).toContainText('"text": ""');
+  await expect(page.getByText('Fixture response', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: '导出报告' }).click();
+  await expect(page.getByText('报告已导出')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});

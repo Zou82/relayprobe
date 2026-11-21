@@ -3,12 +3,30 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "模型指纹归因引擎（桌面端）",
+  "description": "Relay endpoint verification workbench",
   "workspaces": [
+    "apps/*",
     "packages/*"
   ],
   "scripts": {
-    "replay": "tsx packages/engine/src/replay.ts"
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build:core": "npm run build --workspace=@relayprobe/core",
+    "build:web": "npm run build --workspace=@relayprobe/desktop",
+    "dev": "npm run dev --workspace=@relayprobe/desktop",
+    "desktop:dev": "npm run tauri --workspace=@relayprobe/desktop -- dev",
+    "desktop:build": "npm run tauri --workspace=@relayprobe/desktop -- build -- --locked",
+    "verify:core-boundaries": "node scripts/check-core-boundaries.mjs",
+    "test:e2e": "playwright test"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "typescript-ast": "npm:typescript@6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
 }

@@ -1,0 +1,9 @@
+{
+  "name": "@relayprobe/platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/ports.ts", "./*": "./src/*.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json", "build": "npm run typecheck" },
+  "dependencies": { "@relayprobe/schema": "0.1.0" }
+}

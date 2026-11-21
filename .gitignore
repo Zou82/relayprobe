@@ -4,11 +4,19 @@ dist/
 build/
 .cache/
 .tmp/
+target/
+test-results/
+playwright-report/
+*.sqlite*
+.worktrees/
+apps/desktop/public/bank/
+apps/desktop/src-tauri/gen/
 
 # Local configuration and secrets
 .env
 .env.*
 !.env.example
+!apps/desktop/.env.fixture
 *.local
 
 # Logs and editor metadata

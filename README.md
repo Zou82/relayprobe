@@ -1,35 +1,21 @@
 # RelayProbe
 
-模型指纹归因引擎：给定一个 OpenAI / Anthropic 兼容端点的
-`base_url + api_key + model`，通过可复现的输出分布、分词器差分和能力侧信号，
-判断实际后端最一致的模型家族与版本，并返回置信度和证据链。
+RelayProbe 是一个在本机运行的 Windows API 中转站核验工作台。支持 Chat Completions、Responses 和 Messages 兼容端点。
 
-## 当前状态
+- **模型指纹**使用三条固定挑战与锁定版本的参考库比较。可以手动发起第二轮复测，查看候选排序、有条件的闭集概率和两轮是否一致。
+- **鹈鹕对照**向选中的端点发送经典“鹈鹕骑自行车”SVG 题，可并排查看两个端点的安全预览与源码，由用户自行比较作品。
+- **计费核验**通过三档输入查看服务端 usage、本地可见输入估算、费率复算和余额或 CSV 对账证据。
+- **报告**按模块、状态或端点筛选运行，支持 JSON 和 Markdown 导出。默认只保留元数据和结构化证据。
 
-项目处于方案落地前的初始化阶段。产品方案、信号设计、融合算法、验收线和里程碑见
-[模型指纹归因引擎-方案.md](./模型指纹归因引擎-方案.md)。
+## 本地运行
 
-算法和参考库基线已按方案固定在
-[vendor/lm-detector](./vendor/lm-detector)，来源、许可、提交号、数据体积和校验注意事项见
-[vendor/VENDOR.md](./vendor/VENDOR.md)。
+在 Windows 上准备 Node.js 24、Rust MSVC、C++ Build Tools 和 WebView2。
 
-## 计划中的结构
-
-```text
-apps/desktop/          Tauri 2 + React 桌面壳
-packages/engine/       协议适配、采集、特征、融合、拒识和报告
-packages/bank/         参考库加载与校验
-packages/schema/       证据与报告类型
-vendor/lm-detector/    上游算法与参考库基线
+```powershell
+npm ci
+npm run desktop:dev
 ```
 
-## 开发原则
+安装包构建和原生验收步骤见 [Windows 构建说明](docs/release/windows.md)。产品设计见 [RelayProbe 产品规格](docs/superpowers/specs/2026-11-21-relayprobe-product-design.md)。参考库来源与许可证见 [Vendor 说明](vendor/VENDOR.md)。
 
-- 结果是封闭参考库中的归因排序，不把“最像”表述成绝对身份认证。
-- 每次判断回带参考库提交号、构建时间和实际请求数，保证可复现。
-- API key 只由引擎进程处理；报告只记录必要的主机信息。
-- 上游算法与数据按固定提交使用，适配代码放在 `packages/` 中。
-
-## 许可证
-
-本项目使用 MIT 许可证。`vendor/lm-detector` 保留其上游 MIT 许可证和版权声明。
+本项目及 vendored 上游代码均使用 MIT 许可证。

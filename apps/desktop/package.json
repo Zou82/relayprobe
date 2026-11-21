@@ -1,0 +1,32 @@
+{
+  "name": "@relayprobe/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "copy-bank": "node ../../scripts/copy-bank.mjs",
+    "predev": "npm run copy-bank",
+    "dev": "vite",
+    "build": "npm run copy-bank && tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc -p tsconfig.json",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@relayprobe/bank": "0.1.0",
+    "@relayprobe/core": "0.1.0",
+    "@relayprobe/platform": "0.1.0",
+    "@relayprobe/schema": "0.1.0",
+    "@tauri-apps/api": "^2.12.5",
+    "lucide-react": "^1.77.0",
+    "papaparse": "^5.7.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
+    "@types/papaparse": "^5.5.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0"
+  }
+}
