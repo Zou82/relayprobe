@@ -147,6 +147,19 @@ test('marks the unchanged default-three golden path as baseline-gated', () => {
   });
 });
 
+test('keeps the default-three baseline when explicit challenge IDs are permuted', () => {
+  const ids = ['query-03', 'query-01', 'query-02'];
+  const texts = [golden.groups[0].outputs[2], golden.groups[0].outputs[0], golden.groups[0].outputs[1]];
+  const round = analyzeWithChallengeIds(texts, decoded, ids);
+
+  expect(round.analysis.sequence?.screening).toBe('baseline-gate');
+  expect(round.probabilityStatus).toBe('reference-calibrated');
+  expect(round.analysis.ranking.slice(0, 5).map(row => row.model))
+    .toEqual(golden.groups[0].top5.map(row => row.model));
+  expect(round.analysis.ranking[0].score).toBeCloseTo(golden.groups[0].top5[0].score, 8);
+  expect(round.analysis.ranking[0].probability).toBeCloseTo(golden.groups[0].top5[0].probability!, 8);
+});
+
 test('requires three accepted default answers before using calibrated baseline analysis', () => {
   const ids = challengeIds(3);
   const round = analyzeWithChallengeIds([completeOutput(ids[0]), '', completeOutput(ids[2])], decoded, ids);

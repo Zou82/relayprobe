@@ -31,3 +31,11 @@ Implemented variable-size fingerprint analysis:
 ## Scope Note
 
 The desktop asset loader remains unchanged for Task 4 and will need to fetch the new extension asset before the desktop package typechecks. The untracked `.playwright-cli/` directory was left untouched.
+
+## Review Fix
+
+Added a regression test proving that explicitly ordered query-03/query-01/query-02 answers still use the default-three baseline when the text order matches the challenge ID order. Baseline detection now compares the unique selected IDs against the canonical three-ID set while retaining the supplied text/challenge alignment.
+
+RED: the new test returned `diagnostic-only` instead of `baseline-gate`.
+
+GREEN: `npm run test -- packages/core/test/fingerprint/analyze.test.ts packages/core/test/fingerprint/verdict.test.ts` passed (2 files, 32 tests).

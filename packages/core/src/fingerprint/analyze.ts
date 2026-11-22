@@ -82,8 +82,9 @@ export function analyzeFingerprint(
     return { parsedNumbers: parsed[index].length, minimumNumbers: minimum, accepted: parsed[index].length >= minimum };
   });
   const accepted = parsed.filter((_, index) => diagnostics[index].accepted);
+  const baselineIds = new Set<string>(FINGERPRINT_CHALLENGE_IDS);
   const isBaseline = selected.length === FINGERPRINT_DEFAULT_CHALLENGE_COUNT &&
-    selected.every((challenge, index) => challenge.id === FINGERPRINT_CHALLENGE_IDS[index]) &&
+    selected.every(challenge => baselineIds.has(challenge.id)) &&
     diagnostics.every(diagnostic => diagnostic.accepted);
 
   if (isBaseline) {
