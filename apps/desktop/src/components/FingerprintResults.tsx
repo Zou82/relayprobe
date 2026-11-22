@@ -13,11 +13,19 @@ export const fingerprintStatusLabels: Record<RunRecord['status'], string> = {
 
 export function FingerprintResults({ run, evidence }: { run: RunRecord; evidence: FingerprintEvidence }) {
   const { round } = evidence;
+  const calibrated = round.probabilityStatus === 'reference-calibrated' && round.probability !== undefined;
+  const claimedRank = round.analysis.ranking.findIndex(item => item.model === evidence.claimedModel);
+  const verdict = evidence.verdict === 'unstable' ? verdictLabels.unstable
+    : calibrated ? verdictLabels[evidence.verdict]
+      : round.analysis.ranking.length ? '自动核验不可用' : '证据不足';
   return <section className="section-block fingerprint-section" aria-label={`第 ${evidence.roundIndex} 轮结果`}>
     <header className="section-title">
       <div><h2>第 {evidence.roundIndex} 轮结果</h2><span className="section-count">{fingerprintStatusLabels[run.status]}</span></div>
-      <strong className="fingerprint-verdict">{verdictLabels[evidence.verdict]}</strong>
+      <strong className={`fingerprint-verdict ${calibrated ? '' : 'unverified'}`}>
+        {verdict}
+      </strong>
     </header>
+    {!calibrated && round.analysis.ranking.length > 0 && <p className="fingerprint-calibration-note">仅显示参考库内候选排名</p>}
     <div className="fingerprint-results">
       <div>
         <h3>参考库内候选 · Top 5</h3>
@@ -34,9 +42,10 @@ export function FingerprintResults({ run, evidence }: { run: RunRecord; evidence
           {evidence.priorTopModel && <><dt>首轮候选</dt><dd>{evidence.priorTopModel}</dd></>}
           <dt>有效样本</dt><dd>{round.usedQueries} / {evidence.challengeIds.length} · {decisionLabels[round.analysis.decision]}</dd>
           <dt>实际请求</dt><dd>{run.actualRequests}</dd>
-          <dt>库内闭集概率</dt><dd>{round.probabilityStatus === 'reference-calibrated' && round.probability !== undefined
-            ? <>{(100 * round.probability).toFixed(1)}% <span className="status-note">已校准</span></>
-            : '不可用'}</dd>
+          <dt>标称模型名次</dt><dd>{claimedRank < 0 ? '未进入候选' : `第 ${claimedRank + 1} 名 / ${round.analysis.ranking.length}`}</dd>
+          {round.analysis.scoreMargin !== undefined && <><dt>榜首分差</dt><dd>{round.analysis.scoreMargin.toFixed(4)} <span className="status-note">同次运行原始分</span></dd></>}
+          {round.analysis.stability && <><dt>留一稳定性</dt><dd>{round.analysis.stability.topModelRetained} / {round.analysis.stability.recomputations} 次 <span className="status-note">描述性稳定性</span></dd></>}
+          {calibrated && <><dt>库内闭集概率</dt><dd>{(100 * round.probability!).toFixed(1)}% <span className="status-note">已校准</span></dd></>}
         </dl>
       </div>
     </div>

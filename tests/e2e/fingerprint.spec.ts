@@ -23,24 +23,42 @@ async function confirmFirstRound(page: Page) {
   await page.getByRole('dialog', { name: '确认指纹请求' }).getByRole('button', { name: '确认发送' }).click();
 }
 
-async function stubFingerprintRequests(page: Page, failAfterFirst = false) {
-  await page.evaluate(async ({ groups, failAfterFirst }) => {
+async function stubFingerprintRequests(page: Page, failAfterFirst = false, latencyMs = 0) {
+  await page.evaluate(async ({ groups, failAfterFirst, latencyMs }) => {
     const fixtureModule = '/src/platform/browser-fixtures.ts';
     const { browserPlatform } = await import(fixtureModule);
     const fixture = { requests: 0 };
+    const extendedOutput = Array.from({ length: 200 }, (_, index) => (index * 137) % 355 + 1).join(', ');
     Object.assign(window, { fingerprintFixture: fixture });
     browserPlatform.request = async () => {
       const index = fixture.requests++;
       if (failAfterFirst && index > 0) throw new Error('timeout');
-      const text = groups[Math.floor(index / 3)].outputs[index % 3];
+      if (latencyMs) await new Promise(resolve => setTimeout(resolve, latencyMs));
+      const text = groups[Math.floor(index / 3)]?.outputs[index % 3] ?? extendedOutput;
       return {
         status: 200, mediaType: 'application/json', bodyText: JSON.stringify({
           model: 'fixture-reported-model', choices: [{ message: { content: text }, finish_reason: 'stop' }],
         }),
       };
     };
-  }, { groups: golden.groups, failAfterFirst });
+  }, { groups: golden.groups, failAfterFirst, latencyMs });
   return () => page.evaluate(() => (window as Window & { fingerprintFixture: { requests: number } }).fingerprintFixture.requests);
+}
+
+async function stubChangingFingerprintRequests(page: Page) {
+  await page.evaluate(async ({ outputs }) => {
+    const { browserPlatform } = await import('/src/platform/browser-fixtures.ts');
+    const fixture = { requests: 0 };
+    Object.assign(window, { fingerprintFixture: fixture });
+    browserPlatform.request = async () => {
+      const text = outputs[fixture.requests++];
+      return {
+        status: 200, mediaType: 'application/json', bodyText: JSON.stringify({
+          model: 'fixture-reported-model', choices: [{ message: { content: text }, finish_reason: 'stop' }],
+        }),
+      };
+    };
+  }, { outputs: [golden.groups[0].outputs[0], golden.groups[1].outputs[0]] });
 }
 
 test('a first round and a retest both wait for separate confirmation', async ({ page }) => {
@@ -71,14 +89,99 @@ test('a first round and a retest both wait for separate confirmation', async ({ 
   expect(await countRequests()).toBe(6);
 });
 
+test('an uncalibrated retest surfaces a changed top candidate as unstable', async ({ page }) => {
+  await page.goto('/');
+  await stubChangingFingerprintRequests(page);
+  await addEndpoint(page);
+  await page.getByLabel('挑战组数').fill('1');
+  await confirmFirstRound(page);
+  const first = page.locator('[aria-label="第 1 轮结果"]');
+  await expect(first.getByText('自动核验不可用', { exact: true })).toBeVisible();
+  const firstCandidate = await first.locator('.fingerprint-ranking li').first().innerText();
+
+  await page.getByRole('button', { name: '发起第二轮复测' }).click();
+  await page.getByRole('dialog', { name: '确认指纹请求' }).getByRole('button', { name: '确认发送' }).click();
+  const second = page.locator('[aria-label="第 2 轮结果"]');
+  await expect(second.getByText('多轮结果不稳定', { exact: true })).toBeVisible();
+  await expect(second.locator('.fingerprint-ranking li').first()).not.toHaveText(firstCandidate);
+  await expect(second).not.toContainText('%');
+});
+
+test('one selected challenge sends one request and returns an uncalibrated ranking', async ({ page }) => {
+  await page.goto('/');
+  const countRequests = await stubFingerprintRequests(page);
+  await addEndpoint(page);
+  await page.getByLabel('挑战组数').fill('1');
+  await page.getByRole('button', { name: '开始指纹检查' }).click();
+  const preview = page.getByRole('dialog', { name: '确认指纹请求' });
+  await expect(preview.getByText('1 次', { exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: '确认发送' }).click();
+  await expect(page.getByText('自动核验不可用', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 / 1 · 完整样本', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '参考库内候选 · Top 5' })).toBeVisible();
+  expect(await countRequests()).toBe(1);
+  await expect(page.locator('[aria-label="第 1 轮结果"]')).not.toContainText('%');
+});
+
+test('the 50-challenge upper bound is selectable and frozen before confirmation', async ({ page }) => {
+  await page.goto('/');
+  const countRequests = await stubFingerprintRequests(page);
+  await addEndpoint(page);
+  const count = page.getByLabel('挑战组数');
+  await expect(count).toHaveAttribute('max', '50');
+  await count.fill('50');
+  await page.getByRole('button', { name: '开始指纹检查' }).click();
+  const preview = page.getByRole('dialog', { name: '确认指纹请求' });
+  await expect(preview.getByText('50 次', { exact: true })).toBeVisible();
+  await expect(preview.getByText(/query-01.*query-50/)).toBeVisible();
+  await preview.getByRole('button', { name: '返回' }).click();
+  expect(await countRequests()).toBe(0);
+});
+
+test('30 selected challenges aggregate rankings and fit a 360px viewport', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const countRequests = await stubFingerprintRequests(page);
+  await addEndpoint(page);
+  await page.getByLabel('挑战组数').fill('30');
+  await page.getByRole('button', { name: '开始指纹检查' }).click();
+  const preview = page.getByRole('dialog', { name: '确认指纹请求' });
+  await expect(preview.getByText('30 次', { exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: '确认发送' }).click();
+  const result = page.locator('[aria-label="第 1 轮结果"]');
+  await expect(result.getByText('自动核验不可用', { exact: true })).toBeVisible({ timeout: 40_000 });
+  await expect(result.getByText('30 / 30 · 完整样本', { exact: true })).toBeVisible();
+  await expect(result.getByText(/描述性稳定性/)).toBeVisible();
+  await expect(result).not.toContainText('%');
+  await expect(page.locator('.fingerprint-requests li')).toHaveCount(30);
+  expect(await countRequests()).toBe(30);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test('endpoint fingerprint concurrency persists after editing', async ({ page }) => {
+  await page.goto('/');
+  await addEndpoint(page);
+  await page.getByRole('button', { name: '工作台', exact: true }).first().click();
+  await page.getByRole('button', { name: '编辑端点' }).click();
+  const concurrency = page.getByLabel('指纹并发数');
+  await expect(concurrency).toHaveValue('3');
+  await concurrency.fill('7');
+  await page.getByRole('button', { name: '保存端点' }).click();
+  await page.getByRole('button', { name: '编辑端点' }).click();
+  await expect(page.getByLabel('指纹并发数')).toHaveValue('7');
+});
+
 test('partial transport failure keeps the sample ranking without calibration', async ({ page }) => {
   await page.goto('/');
   const countRequests = await stubFingerprintRequests(page, true);
   await addEndpoint(page);
   await confirmFirstRound(page);
   await expect(page.getByText('部分完成', { exact: true })).toBeVisible();
-  await expect(page.getByText('证据不足', { exact: true })).toBeVisible();
-  await expect(page.getByText('不可用', { exact: true })).toBeVisible();
+  await expect(page.getByText('自动核验不可用', { exact: true })).toBeVisible();
+  await expect(page.locator('[aria-label="第 1 轮结果"]')).not.toContainText('库内闭集概率');
+  await expect(page.locator('[aria-label="第 1 轮结果"]')).not.toContainText('%');
   await expect(page.getByText('协议回显：fixture-reported-model', { exact: true })).toBeVisible();
   expect(await countRequests()).toBe(3);
 });
@@ -87,6 +190,7 @@ test('cancellation leaves settled progress and fits long model identifiers in a 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
+  await stubFingerprintRequests(page, false, 1000);
   await addEndpoint(page, `provider/${'long-model-name'.repeat(12)}`);
   await confirmFirstRound(page);
   await expect(page.getByText('请求中', { exact: true }).first()).toBeVisible();

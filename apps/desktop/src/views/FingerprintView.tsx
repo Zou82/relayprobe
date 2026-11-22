@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Fingerprint, RefreshCw, Square, X } from 'lucide-react';
-import { BANK_FILES, FINGERPRINT_CHALLENGE_IDS } from '@relayprobe/bank/manifest';
+import {
+  BANK_FILES,
+  FINGERPRINT_DEFAULT_CHALLENGE_COUNT,
+  FINGERPRINT_MAX_CHALLENGES,
+} from '@relayprobe/bank/manifest';
 import type { Platform } from '@relayprobe/platform';
 import type { Endpoint, RequestResult, RunEvent } from '@relayprobe/schema';
 import type { FingerprintAssets } from '@relayprobe/schema/fingerprint';
@@ -9,7 +13,13 @@ import { FingerprintResults } from '../components/FingerprintResults';
 import './fingerprint.css';
 
 type Result = Awaited<ReturnType<typeof runFingerprintRound>>;
-type Preview = { endpoint: Endpoint; retainBodies: boolean; roundIndex: 1 | 2; first?: Result };
+type Preview = {
+  endpoint: Endpoint;
+  retainBodies: boolean;
+  roundIndex: 1 | 2;
+  challengeIds: string[];
+  first?: Result;
+};
 type RequestSummary = {
   state: 'running' | RequestResult['status'];
   elapsedMs?: number;
@@ -20,8 +30,14 @@ type RequestSummary = {
 };
 type Progress = {
   runId: string;
+  challengeIds: string[];
   requests: Record<string, RequestSummary>;
 };
+
+const challengeIds = Array.from(
+  { length: FINGERPRINT_MAX_CHALLENGES },
+  (_, index) => `query-${String(index + 1).padStart(2, '0')}`,
+);
 
 let bundledBytes: Promise<FingerprintAssets> | undefined;
 async function fetchBundledAsset(name: string): Promise<Uint8Array> {
@@ -61,11 +77,13 @@ function applyProgress(previous: Progress | undefined, event: RunEvent): Progres
   }
 }
 
-function FingerprintProgress({ progress, result }: { progress: Progress; result?: Result }) {
+function FingerprintProgress({
+  progress, challengeIds: selectedChallengeIds, result,
+}: { progress: Progress; challengeIds: string[]; result?: Result }) {
   return <section className="section-block fingerprint-section">
-    <header className="section-title"><div><h2>请求进度</h2><span className="section-count">{result?.run.actualRequests ?? Object.keys(progress.requests).length} / {FINGERPRINT_CHALLENGE_IDS.length}</span></div></header>
+    <header className="section-title"><div><h2>请求进度</h2><span className="section-count">{result?.run.actualRequests ?? Object.keys(progress.requests).length} / {selectedChallengeIds.length}</span></div></header>
     <ul className="fingerprint-requests" aria-live="polite">
-      {FINGERPRINT_CHALLENGE_IDS.map((id, index) => {
+      {selectedChallengeIds.map((id, index) => {
         const request = progress.requests[`${progress.runId}-${id}`];
         const diagnostic = result?.evidence.round.analysis.diagnostics[index];
         const parsed = diagnostic?.parsedNumbers ?? request?.parsedNumbers;
@@ -94,6 +112,7 @@ export function FingerprintView({
   estimateCost?: (endpoint: Endpoint) => string | undefined;
 }) {
   const [selectedId, setSelectedId] = useState('');
+  const [challengeCount, setChallengeCount] = useState(FINGERPRINT_DEFAULT_CHALLENGE_COUNT);
   const [retainBodies, setRetainBodies] = useState(defaultRetainBodies);
   const [preview, setPreview] = useState<Preview>();
   const [working, setWorking] = useState(false);
@@ -104,6 +123,8 @@ export function FingerprintView({
   useEffect(() => () => active.current?.abort(), []);
 
   const endpoint = endpoints.find(item => item.id === selectedId);
+  const validChallengeCount = Number.isSafeInteger(challengeCount) &&
+    challengeCount >= 1 && challengeCount <= FINGERPRINT_MAX_CHALLENGES;
   const first = rounds[0];
   const last = rounds.at(-1);
   const canRetest = !!first && rounds.length === 1 && first.run.status !== 'cancelled' &&
@@ -118,7 +139,7 @@ export function FingerprintView({
     setPreview(undefined);
     setError('');
     setWorking(true);
-    setProgress({ runId, requests: {} });
+    setProgress({ runId, challengeIds: [...plan.challengeIds], requests: {} });
     if (plan.roundIndex === 1) setRounds([]);
     try {
       const bytes = await loadAssets();
@@ -126,8 +147,8 @@ export function FingerprintView({
         runId, comparisonGroupId: plan.first?.evidence.comparisonGroupId ?? crypto.randomUUID(),
         roundIndex: plan.roundIndex, endpoint: plan.endpoint, priorRound: plan.first?.evidence.round,
         retainBodies: plan.retainBodies,
-        challengeCount: plan.first?.evidence.challengeIds.length ?? 3,
-        challengeIds: plan.roundIndex === 2 ? plan.first?.evidence.challengeIds : undefined,
+        challengeCount: plan.challengeIds.length,
+        challengeIds: plan.challengeIds,
       }, platform, bytes, controller.signal, event => setProgress(previous => applyProgress(previous, event)));
       setRounds(previous => [...previous, result]);
     } catch {
@@ -148,7 +169,7 @@ export function FingerprintView({
   return <div className="secondary-view fingerprint-view">
     <section className="page-heading"><div><p className="eyebrow">MODEL FINGERPRINT</p><h1>模型指纹</h1></div></section>
     {endpoints.length ? <section className="section-block fingerprint-section">
-      <header className="section-title"><div><h2>挑战配置</h2><span className="section-count">3 个固定请求</span></div></header>
+      <header className="section-title"><div><h2>挑战配置</h2><span className="section-count">{challengeCount} 个请求</span></div></header>
       <label className="field">目标端点
         <select value={selectedId} disabled={working || Boolean(preview)} onChange={event => {
           setSelectedId(event.target.value);
@@ -160,20 +181,39 @@ export function FingerprintView({
           {endpoints.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
         </select>
       </label>
+      <label className="field fingerprint-count-field">挑战组数
+        <input aria-label="挑战组数" type="number" min="1" max={FINGERPRINT_MAX_CHALLENGES} step="1"
+          value={Number.isNaN(challengeCount) ? '' : challengeCount}
+          aria-invalid={!validChallengeCount}
+          disabled={working || Boolean(preview)}
+          onChange={event => setChallengeCount(event.target.value === '' ? Number.NaN : event.target.valueAsNumber)}
+          onBlur={() => {
+            if (!validChallengeCount) {
+              setChallengeCount(Number.isFinite(challengeCount)
+                ? Math.max(1, Math.min(FINGERPRINT_MAX_CHALLENGES, Math.trunc(challengeCount)))
+                : FINGERPRINT_DEFAULT_CHALLENGE_COUNT);
+            }
+          }} />
+      </label>
       {endpoint && <p className="fingerprint-model">{endpoint.model}</p>}
-      <p className="status-note">{FINGERPRINT_CHALLENGE_IDS.join(' · ')}</p>
       <label className="check-control"><input type="checkbox" checked={retainBodies} disabled={working || Boolean(preview)}
         onChange={event => setRetainBodies(event.target.checked)} />将响应正文写入记录</label>
       <div className="fingerprint-actions">
-        <button className="button primary" disabled={!endpoint || working || Boolean(preview)} onClick={() =>
-          endpoint && setPreview({ endpoint: { ...endpoint }, retainBodies, roundIndex: 1 })}><Fingerprint size={16} />开始指纹检查</button>
+        <button className="button primary" disabled={!endpoint || !validChallengeCount || working || Boolean(preview)} onClick={() =>
+          endpoint && validChallengeCount && setPreview({
+            endpoint: { ...endpoint }, retainBodies, roundIndex: 1,
+            challengeIds: challengeIds.slice(0, challengeCount),
+          })}><Fingerprint size={16} />开始指纹检查</button>
         {canRetest && <button className="button quiet" disabled={working || Boolean(preview)} onClick={() =>
-          endpoint && setPreview({ endpoint: { ...endpoint }, retainBodies, roundIndex: 2, first })}><RefreshCw size={15} />发起第二轮复测</button>}
+          endpoint && setPreview({
+            endpoint: { ...endpoint }, retainBodies, roundIndex: 2, first,
+            challengeIds: [...first.evidence.challengeIds],
+          })}><RefreshCw size={15} />发起第二轮复测</button>}
         {working && <button className="button quiet" onClick={() => active.current?.abort()}><Square size={14} />取消运行</button>}
       </div>
     </section> : <section className="view-placeholder"><Fingerprint size={21} /><p className="status-note">尚无端点</p></section>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {progress && <FingerprintProgress progress={progress} result={last?.run.id === progress.runId ? last : undefined} />}
+    {progress && <FingerprintProgress progress={progress} challengeIds={progress.challengeIds} result={last?.run.id === progress.runId ? last : undefined} />}
     {rounds.map(result => <FingerprintResults key={result.run.id} {...result} />)}
     {preview && <div className="modal-backdrop" onClick={event => { if (event.target === event.currentTarget) setPreview(undefined); }}>
       <section className="dialog fingerprint-preview" role="dialog" aria-modal="true" aria-labelledby="fingerprint-confirm-title"
@@ -184,7 +224,10 @@ export function FingerprintView({
         <dl className="fingerprint-details">
           <dt>目标端点</dt><dd>{preview.endpoint.name}</dd><dt>主机</dt><dd>{new URL(preview.endpoint.baseUrl).host}</dd>
           <dt>协议</dt><dd>{preview.endpoint.protocol}</dd><dt>标称模型</dt><dd>{preview.endpoint.model}</dd>
-          <dt>轮次</dt><dd>第 {preview.roundIndex} 轮</dd><dt>预计请求</dt><dd>{FINGERPRINT_CHALLENGE_IDS.length} 次</dd>
+          <dt>轮次</dt><dd>第 {preview.roundIndex} 轮</dd>
+          <dt>挑战范围</dt><dd>{preview.challengeIds[0]} – {preview.challengeIds.at(-1)}</dd>
+          <dt>预计请求</dt><dd>{preview.challengeIds.length} 次</dd>
+          <dt>并发上限</dt><dd>{preview.endpoint.maxFingerprintConcurrency ?? 3}</dd>
           <dt>预算估算</dt><dd>{estimateCost?.(preview.endpoint) ?? '未知'}</dd>
         </dl>
         <footer className="dialog-footer"><button className="button quiet" onClick={() => setPreview(undefined)}>返回</button>
