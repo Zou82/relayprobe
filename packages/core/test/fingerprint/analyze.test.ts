@@ -1,10 +1,14 @@
-import { beforeAll, expect, test } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { createMemoryPlatform } from '@relayprobe/platform/memory';
 import type { Endpoint, Json, RunEvent, WireRequest, WireResponse } from '@relayprobe/schema';
+import * as sharedDetector from '../../../../vendor/lm-detector/shared/shared-detector';
 import { readPinnedAssets } from '../../../bank/test/fixtures';
 import { loadFingerprintAssets } from '../../../bank/src/load';
 import { analyzeFingerprint } from '../../src/fingerprint/analyze';
+import type { FingerprintRound } from '@relayprobe/schema/fingerprint';
 import { runFingerprintRound } from '../../src/fingerprint';
+import { fingerprintVerdict } from '../../src/fingerprint/verdict';
+import { selectFingerprintChallenges } from '../../src/fingerprint/challenge';
 import golden from '../fixtures/fingerprint/golden.json';
 
 let decoded: Awaited<ReturnType<typeof loadFingerprintAssets>>;
@@ -12,8 +16,26 @@ let assets: Parameters<typeof runFingerprintRound>[2];
 beforeAll(async () => {
   const bytes = await readPinnedAssets();
   decoded = await loadFingerprintAssets(bytes);
-  assets = { bank: bytes.bankBytes, detector: bytes.detectorBytes, suite: bytes.suiteBytes };
+  assets = {
+    bank: bytes.bankBytes, detector: bytes.detectorBytes, suite: bytes.suiteBytes, extension: bytes.extensionBytes,
+  };
 });
+afterEach(() => vi.restoreAllMocks());
+
+const analyzeWithChallengeIds = analyzeFingerprint as unknown as (
+  texts: readonly string[],
+  assets: typeof decoded,
+  challengeIds?: string[],
+) => FingerprintRound;
+
+function challengeIds(count: number): string[] {
+  return decoded.challenges.slice(0, count).map(challenge => challenge.id);
+}
+
+function completeOutput(challengeId: string): string {
+  const challenge = decoded.challenges.find(row => row.id === challengeId)!;
+  return Array(challenge.expected_count).fill('1').join(',');
+}
 
 test.each(golden.groups)('matches vendor scores for $referenceId', group => {
   const round = analyzeFingerprint(group.outputs, decoded);
@@ -24,6 +46,116 @@ test.each(golden.groups)('matches vendor scores for $referenceId', group => {
     expect(round.analysis.ranking[i].score).toBeCloseTo(row.score, 8);
     if (row.probability !== null) expect(round.analysis.ranking[i].probability).toBeCloseTo(row.probability, 8);
   });
+});
+
+test.each([1, 2, 4, 30, 50])('selects a stable prefix of %i fingerprint challenges', count => {
+  const selected = selectFingerprintChallenges(decoded, count);
+  expect(selected.map(challenge => challenge.id)).toEqual(challengeIds(count));
+});
+
+test('rejects invalid challenge counts and preserves a validated explicit challenge order', () => {
+  expect(() => selectFingerprintChallenges(decoded, 0)).toThrow();
+  expect(() => selectFingerprintChallenges(decoded, 1.5)).toThrow();
+  expect(() => selectFingerprintChallenges(decoded, 51)).toThrow();
+  expect(selectFingerprintChallenges(decoded, 3, ['query-04', 'query-02', 'query-01'])
+    .map(challenge => challenge.id)).toEqual(['query-04', 'query-02', 'query-01']);
+  expect(() => selectFingerprintChallenges(decoded, 2, ['query-02', 'query-02'])).toThrow();
+  expect(() => selectFingerprintChallenges(decoded, 1, ['query-51'])).toThrow();
+});
+
+test.each([1, 2, 4, 30, 50])('ranks all accepted answers for non-baseline group size %i without calibration', count => {
+  const ids = challengeIds(count);
+  const scores = decoded.detector.model_ids.map((_, index) => -index);
+  const rank = vi.spyOn(sharedDetector, 'rankSharedNumbers').mockReturnValue(scores);
+  const round = analyzeWithChallengeIds(ids.map(completeOutput), decoded, ids);
+  expect(rank).toHaveBeenCalledTimes(count >= 2 ? count + 1 : 1);
+  expect(rank.mock.calls[0][0]).toHaveLength(count);
+  expect(rank.mock.calls.slice(1).every(([numbers]) => numbers.length === count - 1)).toBe(true);
+  expect(round.requestedQueries).toBe(count);
+  expect(round.usedQueries).toBe(count);
+  expect(round.analysis.decision).toBe('scored');
+  expect(round.analysis.ranking).toHaveLength(decoded.bank.models.length);
+  expect(round.analysis.sequence?.screening).toBe('diagnostic-only');
+  expect(round.probabilityStatus).toBe('unavailable');
+  expect(round).not.toHaveProperty('probability');
+  expect(round.analysis.ranking[0]).not.toHaveProperty('probability');
+  expect(fingerprintVerdict('claimed-model', round)).toBe('insufficient');
+});
+
+test('ranks a valid subset, keeps sequence checks diagnostic-only, and leaves all-invalid groups unranked', () => {
+  const ids = challengeIds(4);
+  const partial = analyzeWithChallengeIds([completeOutput(ids[0]), '', completeOutput(ids[2]), ''], decoded, ids);
+  expect(partial.analysis.decision).toBe('partial');
+  expect(partial.usedQueries).toBe(2);
+  expect(partial.analysis.ranking).toHaveLength(decoded.bank.models.length);
+  expect(partial.analysis.sequence).toMatchObject({ modelLike: false, screening: 'diagnostic-only' });
+  expect(partial.probabilityStatus).toBe('unavailable');
+  expect(fingerprintVerdict('claimed-model', partial)).toBe('insufficient');
+
+  const invalid = analyzeWithChallengeIds(['', '', '', ''], decoded, ids);
+  expect(invalid.analysis.decision).toBe('unscorable');
+  expect(invalid.analysis.ranking).toEqual([]);
+  expect(invalid.analysis.scoreMargin).toBeUndefined();
+  expect(invalid.usedQueries).toBe(0);
+});
+
+test('reports same-run score margin and leave-one-out stability for multiple valid answers only', () => {
+  const ids = challengeIds(4);
+  const texts = ids.map(completeOutput);
+  const multiple = analyzeWithChallengeIds(texts, decoded, ids);
+  expect(multiple.analysis.scoreMargin).toBeCloseTo(
+    multiple.analysis.ranking[0].score - multiple.analysis.ranking[1].score, 12,
+  );
+  const originalTop = multiple.analysis.ranking[0].model;
+  const retained = ids.reduce((count, _, omittedIndex) => {
+    const numbers = texts.filter((__, index) => index !== omittedIndex)
+      .map(text => text.split(',').map(Number));
+    const scores = sharedDetector.rankSharedNumbers(numbers, decoded.detector);
+    const topIndex = decoded.detector.model_ids.reduce((best, _, index) => scores[index] > scores[best] ? index : best, 0);
+    return count + Number(decoded.detector.model_ids[topIndex] === originalTop);
+  }, 0);
+  expect(multiple.analysis.stability).toEqual({
+    recomputations: 4,
+    topModelRetained: retained,
+  });
+  expect(multiple.analysis.stability!.topModelRetained).toBeGreaterThanOrEqual(0);
+  expect(multiple.analysis.stability!.topModelRetained).toBeLessThanOrEqual(4);
+
+  const singleId = [ids[0]];
+  const single = analyzeWithChallengeIds([completeOutput(singleId[0])], decoded, singleId);
+  expect(single.analysis.stability).toBeUndefined();
+});
+
+test('keeps aggregate ranking invariant when accepted answer order is reversed', () => {
+  const ids = challengeIds(4);
+  const texts = ids.map(completeOutput);
+  const forward = analyzeWithChallengeIds(texts, decoded, ids);
+  const reversed = analyzeWithChallengeIds([...texts].reverse(), decoded, [...ids].reverse());
+  expect(reversed.analysis.ranking.map(row => row.model)).toEqual(forward.analysis.ranking.map(row => row.model));
+  reversed.analysis.ranking.forEach((row, index) => {
+    expect(row.score).toBeCloseTo(forward.analysis.ranking[index].score, 10);
+  });
+});
+
+test('marks the unchanged default-three golden path as baseline-gated', () => {
+  const round = analyzeFingerprint(golden.groups[0].outputs, decoded);
+  expect(round.analysis.sequence?.screening).toBe('baseline-gate');
+  expect(round.analysis.ranking[0]).toMatchObject({
+    model: golden.groups[0].top5[0].model,
+    score: golden.groups[0].top5[0].score,
+    probability: golden.groups[0].top5[0].probability,
+  });
+});
+
+test('requires three accepted default answers before using calibrated baseline analysis', () => {
+  const ids = challengeIds(3);
+  const round = analyzeWithChallengeIds([completeOutput(ids[0]), '', completeOutput(ids[2])], decoded, ids);
+  expect(round.analysis.decision).toBe('partial');
+  expect(round.analysis.ranking).toHaveLength(decoded.bank.models.length);
+  expect(round.analysis.sequence?.screening).toBe('diagnostic-only');
+  expect(round.probabilityStatus).toBe('unavailable');
+  expect(round).not.toHaveProperty('probability');
+  expect(fingerprintVerdict('claimed-model', round)).toBe('insufficient');
 });
 
 test('does not manufacture a calibration probability', () => {
@@ -42,7 +174,7 @@ test('reports insufficient integers by challenge rather than producing a verdict
   const round = analyzeFingerprint(['0,1,355,356', '', ''], decoded);
   expect(round.analysis.decision).toBe('unscorable');
   expect(round.usedQueries).toBe(0);
-  expect(round.analysis.diagnostics).toEqual([
+  expect(round.analysis.diagnostics.slice(0, 3)).toEqual([
     { parsedNumbers: 2, minimumNumbers: 120, accepted: false },
     { parsedNumbers: 0, minimumNumbers: 129, accepted: false },
     { parsedNumbers: 0, minimumNumbers: 136, accepted: false },
@@ -77,7 +209,7 @@ test.each(['chat', 'responses', 'messages'] as const)('runs only the three selec
   const endpoint = await platform.saveEndpoint({ ...draft, protocol }, 'fixture-key');
   const result = await runFingerprintRound({ ...input, endpoint }, platform, assets, signal(), event => events.push(event));
   expect(sent.map(request => request.requestId)).toEqual(['round-one-query-01', 'round-one-query-02', 'round-one-query-03']);
-  expect(sent.map(request => JSON.stringify(request.body))).toEqual(decoded.challenges.map(challenge =>
+  expect(sent.map(request => JSON.stringify(request.body))).toEqual(decoded.challenges.slice(0, 3).map(challenge =>
     expect.stringContaining(challenge.prompt)));
   expect(result.run.actualRequests).toBe(3);
   expect(result.evidence.round.topModel).toBe(golden.groups[0].top5[0].model);

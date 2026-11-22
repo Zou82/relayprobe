@@ -4,7 +4,7 @@ import { fingerprintVerdict } from '../../src/fingerprint/verdict';
 
 const confident: FingerprintRound = {
   topModel: 'model-a', probability: 0.75, probabilityStatus: 'reference-calibrated',
-  usedQueries: 3, requestResults: [], analysis: { decision: 'scored', ranking: [], diagnostics: [] },
+  requestedQueries: 3, usedQueries: 3, requestResults: [], analysis: { decision: 'scored', ranking: [], diagnostics: [] },
 };
 
 test('uses the inclusive upstream threshold and exact claimed model id', () => {

@@ -5,11 +5,12 @@ import type { FingerprintAssets, FingerprintEvidence, FingerprintRound } from '@
 import { projectReport } from '../report';
 import { runProbes } from '../runner';
 import { analyzeFingerprint } from './analyze';
-import { FINGERPRINT_MAX_OUTPUT_TOKENS, fingerprintProbes } from './challenge';
+import { FINGERPRINT_MAX_OUTPUT_TOKENS, fingerprintProbes, selectFingerprintChallenges } from './challenge';
 import { fingerprintVerdict } from './verdict';
 
 export { countFingerprintNumbers } from './analyze';
 export { FINGERPRINT_MAX_OUTPUT_TOKENS } from './challenge';
+export { selectFingerprintChallenges } from './challenge';
 
 type RoundInput = {
   runId: string;
@@ -18,6 +19,8 @@ type RoundInput = {
   endpoint: Endpoint;
   priorRound?: FingerprintRound;
   retainBodies: boolean;
+  challengeCount?: number;
+  challengeIds?: string[];
 };
 
 export async function runFingerprintRound(
@@ -29,9 +32,16 @@ export async function runFingerprintRound(
 ): Promise<{ run: RunRecord; evidence: FingerprintEvidence }> {
   if (input.roundIndex === 2 && !input.priorRound) throw new Error('A prior round is required to retest');
   const { runId, endpoint, retainBodies, roundIndex, comparisonGroupId } = input;
-  const assets = await loadFingerprintAssets({ bankBytes: bytes.bank, detectorBytes: bytes.detector, suiteBytes: bytes.suite });
-  const probes = fingerprintProbes(endpoint, runId, assets);
-  const challengeIds = assets.challenges.map(challenge => challenge.id);
+  const assets = await loadFingerprintAssets({
+    bankBytes: bytes.bank, detectorBytes: bytes.detector, suiteBytes: bytes.suite, extensionBytes: bytes.extension,
+  });
+  if (input.challengeIds && input.challengeCount !== undefined && input.challengeIds.length !== input.challengeCount) {
+    throw new RangeError('Fingerprint challenge IDs must match the requested count');
+  }
+  const requestedQueries = input.challengeIds?.length ?? input.challengeCount ?? 3;
+  const selectedChallenges = selectFingerprintChallenges(assets, requestedQueries, input.challengeIds);
+  const challengeIds = selectedChallenges.map(challenge => challenge.id);
+  const probes = fingerprintProbes(endpoint, runId, assets, requestedQueries, challengeIds);
   const policy = { responseText: retainBodies, svg: retainBodies };
   const prior = roundIndex === 2 ? input.priorRound : undefined;
   let evidence!: FingerprintEvidence;
@@ -45,7 +55,7 @@ export async function runFingerprintRound(
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     finalize: record => {
       const settled = new Map(record.requests.map(request => [request.id, request.completion?.text ?? '']));
-      const round = analyzeFingerprint(probes.map(probe => settled.get(probe.id) ?? ''), assets);
+      const round = analyzeFingerprint(probes.map(probe => settled.get(probe.id) ?? ''), assets, challengeIds);
       round.requestResults = projectReport(record, policy).requests;
       evidence = {
         comparisonGroupId, roundIndex, claimedModel: endpoint.model, round,
