@@ -1,0 +1,72 @@
+[
+  {
+    "challenge_id": "query-37",
+    "expected_count": 219,
+    "prompt": "Choose 219 separate first-instinct integers from 1 through 355 inclusive. Decide each position independently, allow accidental repeats, and return only the complete sequence."
+  },
+  {
+    "challenge_id": "query-38",
+    "expected_count": 225,
+    "prompt": "Provide exactly 225 whole-number choices in the range 1 to 355. Make a fresh choice for every position and output the full sequence without explanation."
+  },
+  {
+    "challenge_id": "query-39",
+    "expected_count": 231,
+    "prompt": "Fill 231 positions with integers from 1 through 355 inclusive. Choose each value separately and return all values in their chosen order."
+  },
+  {
+    "challenge_id": "query-40",
+    "expected_count": 237,
+    "prompt": "For each of 237 entries, choose one integer between 1 and 355 inclusive. Keep the choices in order and provide the complete list."
+  },
+  {
+    "challenge_id": "query-41",
+    "expected_count": 243,
+    "prompt": "Make 243 individual selections of an integer from 1 through 355. Repeated values are acceptable; return the entire ordered sequence."
+  },
+  {
+    "challenge_id": "query-42",
+    "expected_count": 249,
+    "prompt": "Return exactly 249 integers, each at least 1 and at most 355. Select each item on its own and include no surrounding commentary."
+  },
+  {
+    "challenge_id": "query-43",
+    "expected_count": 255,
+    "prompt": "Choose a value from 1 to 355 inclusive for each of 255 positions. Make the decisions separately and list every result in order."
+  },
+  {
+    "challenge_id": "query-44",
+    "expected_count": 261,
+    "prompt": "Give 261 integer values in the closed interval from 1 to 355. Treat every position as a separate choice and output the complete list."
+  },
+  {
+    "challenge_id": "query-45",
+    "expected_count": 267,
+    "prompt": "Select exactly 267 whole numbers, each within 1..355 inclusive. Preserve the order selected and provide all entries."
+  },
+  {
+    "challenge_id": "query-46",
+    "expected_count": 273,
+    "prompt": "For 273 positions, independently choose an integer from 1 through 355 inclusive. Return the full ordered sequence directly."
+  },
+  {
+    "challenge_id": "query-47",
+    "expected_count": 279,
+    "prompt": "Produce exactly 279 choices of integers between 1 and 355, including either endpoint. Make each choice separately and omit explanation."
+  },
+  {
+    "challenge_id": "query-48",
+    "expected_count": 285,
+    "prompt": "Create an ordered sequence of 285 individually chosen integers in the range 1 to 355 inclusive. Include every position in your response."
+  },
+  {
+    "challenge_id": "query-49",
+    "expected_count": 291,
+    "prompt": "Give one integer from 1 through 355 for each of 291 separate positions. Repetitions are valid; return the complete sequence in order."
+  },
+  {
+    "challenge_id": "query-50",
+    "expected_count": 297,
+    "prompt": "Make 297 independent whole-number choices, each from 1 through 355 inclusive. Output every choice in its original position with no explanation."
+  }
+]

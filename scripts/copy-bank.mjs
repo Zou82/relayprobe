@@ -2,13 +2,16 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BANK_HASHES } from '../packages/bank/src/manifest.ts';
+import { BANK_FILES, BANK_HASHES } from '../packages/bank/src/manifest.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 export async function copyFingerprintBank({ verifyOnly = false } = {}) {
   const files = await Promise.all(Object.entries(BANK_HASHES).map(async ([name, hash]) => {
-    const bytes = await readFile(join(root, 'vendor', 'lm-detector', 'data', name));
+    const dataDirectory = name === BANK_FILES.extensionBytes
+      ? join(root, 'packages', 'bank', 'data')
+      : join(root, 'vendor', 'lm-detector', 'data');
+    const bytes = await readFile(join(dataDirectory, name));
     if (createHash('sha256').update(bytes).digest('hex') !== hash) throw new Error(`Fingerprint asset SHA-256 mismatch: ${name}`);
     return [name, bytes];
   }));
