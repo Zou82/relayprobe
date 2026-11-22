@@ -232,6 +232,53 @@ test.each(['chat', 'responses', 'messages'] as const)('runs only the three selec
   expect(events.at(-1)).toMatchObject({ kind: 'run-finished', status: 'completed' });
 });
 
+test('records the frozen challenge order and configured request concurrency in round parameters', async () => {
+  const selectedIds = ['query-04', 'query-02', 'query-01', 'query-03'];
+  const sent: WireRequest[] = [];
+  const pending = new Map<string, () => void>();
+  let active = 0;
+  let maximumActive = 0;
+  const platform = createMemoryPlatform(async request => {
+    sent.push(request);
+    if (request.requestId.startsWith('frozen-first-')) {
+      active++;
+      maximumActive = Math.max(maximumActive, active);
+      await new Promise<void>(resolve => pending.set(request.requestId, resolve));
+      active--;
+    }
+    const id = request.requestId.slice(request.requestId.lastIndexOf('-') + 1);
+    return response('chat', completeOutput(`query-${id}`));
+  });
+  const endpoint = await platform.saveEndpoint({ ...draft, maxFingerprintConcurrency: 2 }, 'fixture-key');
+  const firstPromise = runFingerprintRound({
+    ...input, runId: 'frozen-first', endpoint, challengeCount: selectedIds.length, challengeIds: selectedIds,
+  }, platform, assets, signal(), () => {});
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(maximumActive).toBe(2);
+  for (const id of selectedIds) {
+    if (!pending.has(`frozen-first-${id}`)) {
+      await vi.waitFor(() => expect(pending.has(`frozen-first-${id}`)).toBe(true));
+    }
+    pending.get(`frozen-first-${id}`)!();
+  }
+  const first = await firstPromise;
+  expect(maximumActive).toBeLessThanOrEqual(2);
+
+  expect(first.run.parameters).toMatchObject({
+    challengeCount: selectedIds.length, challengeIds: selectedIds, concurrency: 2,
+  });
+  expect(sent.map(request => request.requestId)).toEqual(selectedIds.map(id => `frozen-first-${id}`));
+
+  sent.length = 0;
+  const retest = await runFingerprintRound({
+    ...input, runId: 'frozen-second', roundIndex: 2, endpoint, priorRound: first.evidence.round,
+    challengeCount: first.evidence.challengeIds.length, challengeIds: first.evidence.challengeIds,
+  }, platform, assets, signal(), () => {});
+  expect(retest.evidence.challengeIds).toEqual(selectedIds);
+  expect(sent.map(request => request.requestId)).toEqual(selectedIds.map(id => `frozen-second-${id}`));
+  expect(retest.run.parameters).toMatchObject({ challengeIds: selectedIds, concurrency: 2 });
+});
+
 test('requires prior round before a retest and never sends an automatic retest', async () => {
   let sent = 0;
   const platform = createMemoryPlatform(async () => {
@@ -257,7 +304,7 @@ test('preserves partial diagnostics and does not start queued challenges after c
     sent++;
     return response('chat', golden.groups[0].outputs[0]);
   });
-  const endpoint = await platform.saveEndpoint(draft, 'fixture-key');
+  const endpoint = await platform.saveEndpoint({ ...draft, maxFingerprintConcurrency: 1 }, 'fixture-key');
   const result = await runFingerprintRound({ ...input, endpoint }, platform, assets, controller.signal, event => {
     if (event.kind === 'request-settled') controller.abort();
   });

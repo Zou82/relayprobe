@@ -11,5 +11,6 @@ export type Endpoint = {
   timeoutMs: number;
   rateCardId?: string;
   tokenizer: Tokenizer;
+  maxFingerprintConcurrency?: number;
 };
 export type EndpointDraft = Omit<Endpoint, 'id' | 'credentialRef'> & { id?: string };

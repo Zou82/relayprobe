@@ -3,6 +3,15 @@ import type { Platform } from './ports';
 import type { RateCard } from '@relayprobe/schema/billing';
 
 type Responder = (request: WireRequest, signal: AbortSignal, progress?: (bytes: number) => void) => Promise<WireResponse>;
+const DEFAULT_FINGERPRINT_CONCURRENCY = 3;
+
+function normalizeFingerprintConcurrency(value: number | undefined): number {
+  const concurrency = value === undefined ? DEFAULT_FINGERPRINT_CONCURRENCY : value;
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 10) {
+    throw new RangeError('maxFingerprintConcurrency must be an integer from 1 to 10');
+  }
+  return concurrency;
+}
 
 function seal(value: Json, secret: string): Json {
   if (typeof value === 'string') return value.replaceAll(secret, '[REDACTED]');
@@ -44,12 +53,13 @@ export function createMemoryPlatform(respond: Responder): Platform {
       return seal(value, key);
     },
     async saveEndpoint(draft, newKey) {
+      const maxFingerprintConcurrency = normalizeFingerprintConcurrency(draft.maxFingerprintConcurrency);
       const id = draft.id ?? crypto.randomUUID();
       const existing = endpoints.get(id);
       const originChanged = existing && new URL(existing.baseUrl).origin !== new URL(draft.baseUrl).origin;
       if ((originChanged || !keys.has(id)) && !newKey) throw new Error('credential_required');
       if (newKey) keys.set(id, newKey);
-      const endpoint = { ...draft, id, credentialRef: `vault:${id}` };
+      const endpoint = { ...draft, id, credentialRef: `vault:${id}`, maxFingerprintConcurrency };
       endpoints.set(id, endpoint);
       return structuredClone(endpoint);
     },

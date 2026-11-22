@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { runProbes } from '../src/runner';
 import { createMemoryPlatform } from '@relayprobe/platform/memory';
 import type { RunEvent } from '@relayprobe/schema';
@@ -58,4 +58,81 @@ test('normalizes HTTP errors and preserves successes without retrying', async ()
   expect(run.requests[0]).toMatchObject({ status: 'error', errorCode: 'http_error', httpStatus: 429 });
   expect(run.requests[1]).toMatchObject({ status: 'success', completion: { text: 'ok' } });
   expect(JSON.stringify(run)).not.toContain('arbitrary');
+});
+
+test('bounds active requests and keeps results in probe order when responses complete out of order', async () => {
+  const controller = new AbortController();
+  const started: string[] = [];
+  const pending = new Map<string, () => void>();
+  let active = 0;
+  let maximumActive = 0;
+  const platform = createMemoryPlatform(async request => {
+    started.push(request.requestId);
+    active++;
+    maximumActive = Math.max(maximumActive, active);
+    await new Promise<void>(resolve => pending.set(request.requestId, resolve));
+    active--;
+    return { status: 200, mediaType: 'application/json', bodyText: '{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}' };
+  });
+  const endpoint = await platform.saveEndpoint({
+    name: 'Parallel', baseUrl: 'https://relay.example', model: 'm', protocol: 'chat',
+    allowLocalHttp: false, timeoutMs: 5000, tokenizer: 'unsupported',
+  }, 'test-key');
+  const probes = ['first', 'second', 'third', 'fourth'].map(id => ({ id, endpoint, prompt: 'test', stream: false, maxOutputTokens: 10 }));
+  const runPromise = runProbes({
+    id: 'parallel', check: 'fingerprint', probes, version: 'fixture', parameters: {},
+    retainBodies: true, timeZone: 'UTC', concurrency: 2,
+  }, platform, controller.signal, () => {});
+
+  await vi.waitFor(() => expect(started).toHaveLength(2));
+  expect(maximumActive).toBe(2);
+  pending.get('first')!();
+  await vi.waitFor(() => expect(started).toHaveLength(3));
+  pending.get('third')!();
+  await vi.waitFor(() => expect(started).toHaveLength(4));
+  pending.get('fourth')!();
+  pending.get('second')!();
+
+  const run = await runPromise;
+  expect(maximumActive).toBeLessThanOrEqual(2);
+  expect(run.requests.map(request => request.id)).toEqual(['first', 'second', 'third', 'fourth']);
+  expect(run.status).toBe('completed');
+});
+
+test('does not start queued requests after cancellation while workers are still settling', async () => {
+  const controller = new AbortController();
+  const started: string[] = [];
+  const pending = new Map<string, () => void>();
+  let resolveFirstSettled!: () => void;
+  const firstSettled = new Promise<void>(resolve => { resolveFirstSettled = resolve; });
+  const platform = createMemoryPlatform(async request => {
+    started.push(request.requestId);
+    await new Promise<void>(resolve => pending.set(request.requestId, resolve));
+    return { status: 200, mediaType: 'application/json', bodyText: '{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}' };
+  });
+  const endpoint = await platform.saveEndpoint({
+    name: 'Parallel', baseUrl: 'https://relay.example', model: 'm', protocol: 'chat',
+    allowLocalHttp: false, timeoutMs: 5000, tokenizer: 'unsupported',
+  }, 'test-key');
+  const probes = ['first', 'second', 'third', 'fourth'].map(id => ({ id, endpoint, prompt: 'test', stream: false, maxOutputTokens: 10 }));
+  const runPromise = runProbes({
+    id: 'cancel-queued', check: 'fingerprint', probes, version: 'fixture', parameters: {},
+    retainBodies: true, timeZone: 'UTC', concurrency: 2,
+  }, platform, controller.signal, event => {
+    if (event.kind === 'request-settled' && event.request.id === 'first') {
+      controller.abort();
+      resolveFirstSettled();
+    }
+  });
+
+  await vi.waitFor(() => expect(started).toHaveLength(2));
+  pending.get('first')!();
+  await firstSettled;
+  pending.get('second')!();
+  const run = await runPromise;
+
+  expect(started).toEqual(['first', 'second']);
+  expect(run.actualRequests).toBe(2);
+  expect(run.requests.map(request => request.id)).toEqual(['first', 'second']);
+  expect(run.status).toBe('cancelled');
 });

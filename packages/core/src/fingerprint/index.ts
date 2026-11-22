@@ -23,6 +23,16 @@ type RoundInput = {
   challengeIds?: string[];
 };
 
+const DEFAULT_FINGERPRINT_CONCURRENCY = 3;
+
+function fingerprintConcurrency(value: number | undefined): number {
+  const concurrency = value === undefined ? DEFAULT_FINGERPRINT_CONCURRENCY : value;
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 10) {
+    throw new RangeError('maxFingerprintConcurrency must be an integer from 1 to 10');
+  }
+  return concurrency;
+}
+
 export async function runFingerprintRound(
   input: RoundInput,
   platform: Platform,
@@ -41,6 +51,7 @@ export async function runFingerprintRound(
   const requestedQueries = input.challengeIds?.length ?? input.challengeCount ?? 3;
   const selectedChallenges = selectFingerprintChallenges(assets, requestedQueries, input.challengeIds);
   const challengeIds = selectedChallenges.map(challenge => challenge.id);
+  const concurrency = fingerprintConcurrency(endpoint.maxFingerprintConcurrency);
   const probes = fingerprintProbes(endpoint, runId, assets, requestedQueries, challengeIds);
   const policy = { responseText: retainBodies, svg: retainBodies };
   const prior = roundIndex === 2 ? input.priorRound : undefined;
@@ -50,7 +61,11 @@ export async function runFingerprintRound(
     check: 'fingerprint',
     probes,
     version: assets.suiteSha256,
-    parameters: { roundIndex, comparisonGroupId, challengeIds, stream: true, maxOutputTokens: FINGERPRINT_MAX_OUTPUT_TOKENS },
+    parameters: {
+      roundIndex, comparisonGroupId, challengeIds, challengeCount: requestedQueries, concurrency,
+      stream: true, maxOutputTokens: FINGERPRINT_MAX_OUTPUT_TOKENS,
+    },
+    concurrency,
     retainBodies,
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     finalize: record => {

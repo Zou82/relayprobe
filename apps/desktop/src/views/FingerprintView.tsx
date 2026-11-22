@@ -33,7 +33,8 @@ async function fetchBundledAsset(name: string): Promise<Uint8Array> {
 function loadBundledAssets(): Promise<FingerprintAssets> {
   return bundledBytes ??= Promise.all([
     fetchBundledAsset(BANK_FILES.bankBytes), fetchBundledAsset(BANK_FILES.detectorBytes), fetchBundledAsset(BANK_FILES.suiteBytes),
-  ]).then(([bank, detector, suite]) => ({ bank, detector, suite })).catch(error => {
+    fetchBundledAsset(BANK_FILES.extensionBytes),
+  ]).then(([bank, detector, suite, extension]) => ({ bank, detector, suite, extension })).catch(error => {
     bundledBytes = undefined;
     throw error;
   });
@@ -125,6 +126,8 @@ export function FingerprintView({
         runId, comparisonGroupId: plan.first?.evidence.comparisonGroupId ?? crypto.randomUUID(),
         roundIndex: plan.roundIndex, endpoint: plan.endpoint, priorRound: plan.first?.evidence.round,
         retainBodies: plan.retainBodies,
+        challengeCount: plan.first?.evidence.challengeIds.length ?? 3,
+        challengeIds: plan.roundIndex === 2 ? plan.first?.evidence.challengeIds : undefined,
       }, platform, bytes, controller.signal, event => setProgress(previous => applyProgress(previous, event)));
       setRounds(previous => [...previous, result]);
     } catch {

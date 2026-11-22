@@ -21,7 +21,7 @@ const navigation: NavigationItem[] = [
 ];
 const draftDefaults = (): EndpointDraft => ({
   name: '', baseUrl: '', model: '', protocol: 'chat', allowLocalHttp: false, timeoutMs: 60_000,
-  tokenizer: 'unsupported',
+  tokenizer: 'unsupported', maxFingerprintConcurrency: 3,
 });
 
 function EndpointForm({ initial, onClose, onSave }: {
@@ -60,6 +60,9 @@ function EndpointForm({ initial, onClose, onSave }: {
       <label className="field">API Key<input aria-label="API Key" type="password" autoComplete="new-password" placeholder={initial ? '留空以保留现有密钥' : ''} value={key} onChange={event => setKey(event.target.value)} required={!initial} /></label>
       <label className="check-control"><input type="checkbox" checked={draft.allowLocalHttp} onChange={event => update('allowLocalHttp', event.target.checked)} />允许本机环回 HTTP</label>
       <label className="field compact-field">超时（秒）<input aria-label="超时（秒）" type="number" min="1" max="600" value={Math.floor(draft.timeoutMs / 1000)} onChange={event => update('timeoutMs', Number(event.target.value) * 1000)} /></label>
+      <label className="field compact-field">指纹并发数<input aria-label="指纹并发数" type="number" min="1" max="10" step="1"
+        value={draft.maxFingerprintConcurrency ?? 3}
+        onChange={event => update('maxFingerprintConcurrency', Number(event.target.value))} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <footer className="dialog-footer"><button type="button" className="button quiet" onClick={onClose}>取消</button><button type="submit" className="button primary" disabled={saving}>{saving ? '保存中' : '保存端点'}<ArrowRight size={15} /></button></footer>
     </form>
