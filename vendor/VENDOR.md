@@ -77,6 +77,6 @@ recommended_queries 3      minimum_valid_numbers 80
 3. **仓库根 `package.json` 无 `license` 字段**，MIT 依据是 `LICENSE` 文件本身。
 4. 上游用 Bun 跑（`package.json` scripts 全是 `bun run …`），Node ≥22 亦可，但 `cli/` 里有 `.tsx`（ink TUI），嵌入我们引擎时只取 `shared/` 与 `data/`，不要连着 TUI 一起打。
 
-## 我们不修改上游代码
+## 本地补丁
 
-本目录保持上游原样（除上述稀疏检出剔除）。我们的适配代码放在 `packages/engine/`，通过 import `shared/` 使用算法，升级上游时按 commit 重新处理剔除步骤即可。
+除稀疏检出外，`shared/shared-detector.ts` 支持在一次评分中复用同一样本的特征和参考距离，避免留一稳定性检查重复计算。评分公式、参考数据和校准保持不变。升级上游时重新应用并验证该补丁。

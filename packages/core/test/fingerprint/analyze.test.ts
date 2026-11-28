@@ -126,6 +126,20 @@ test('reports same-run score margin and leave-one-out stability for multiple val
   expect(single.analysis.stability).toBeUndefined();
 });
 
+test('reuses each sample reference comparison across leave-one-out rankings', () => {
+  const references = [...decoded.detector.ranker.references];
+  const first = references[0];
+  let comparisons = 0;
+  Object.defineProperty(references, '0', { get() { comparisons++; return first; } });
+  const detector = { ...decoded.detector, ranker: { ...decoded.detector.ranker, references } };
+  const ids = challengeIds(4);
+  const texts = [...golden.groups[0].outputs, completeOutput(ids[3])];
+  const original = analyzeFingerprint(texts, decoded, ids);
+  const ranked = analyzeFingerprint(texts, { ...decoded, detector }, ids);
+  expect(ranked.analysis).toEqual(original.analysis);
+  expect(comparisons).toBeLessThanOrEqual(ranked.usedQueries);
+});
+
 test('keeps aggregate ranking invariant when accepted answer order is reversed', () => {
   const ids = challengeIds(4);
   const texts = ids.map(completeOutput);

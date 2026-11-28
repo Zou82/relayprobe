@@ -86,17 +86,29 @@ export function calibrateRanking(ranking:Vector,artifact:SharedDetector):Vector|
   return weights.map(value=>value/sum)
 }
 
-export function rankSharedNumbers(numbers:Matrix,artifact:SharedDetector):Vector {
-  const a=artifact.ranker,full=numbers.map(blocks)
-  const ax=full.map(b=>transform(b,a.full_params))
-  const lda=numbers.map(n=>{
-    const x=transform(blocks(n.slice(0,128)),a.head_params)
-    return z(a.lda_weights.map((row,i)=>dot(row,x)+a.lda_bias[i]))
+type RankingSample = {lda:Vector;near:Vector;base:Vector;positional:Vector}
+export type SharedRankingCache = WeakMap<Vector,RankingSample>
+
+export function rankSharedNumbers(numbers:Matrix,artifact:SharedDetector,cache?:SharedRankingCache):Vector {
+  const a=artifact.ranker
+  const samples=numbers.map(n=>{
+    const previous=cache?.get(n)
+    if(previous)return previous
+    const full=blocks(n),ax=transform(full,a.full_params),head=transform(blocks(n.slice(0,128)),a.head_params)
+    const sample={
+      lda:z(a.lda_weights.map((row,i)=>dot(row,head)+a.lda_bias[i])),
+      near:a.references.map(ref=>-nearest(ax,ref)),
+      base:baseline(full,a.bank),
+      positional:z(positionalDecision(n,a.positional)),
+    }
+    cache?.set(n,sample)
+    return sample
   })
-  const l=z(columnMean(lda)),near=z(a.references.map(ref=>median(ax.map(x=>-nearest(x,ref)))))
-  const base=z(columnMean(full.map(b=>baseline(b,a.bank))))
+  const l=z(columnMean(samples.map(s=>s.lda)))
+  const near=z(Array.from({length:a.references.length},(_,i)=>median(samples.map(s=>s.near[i]))))
+  const base=z(columnMean(samples.map(s=>s.base)))
   const frequency=z(l.map((x,i)=>.5*x+.25*near[i]+.25*base[i]))
-  const positional=z(columnMean(numbers.map(n=>z(positionalDecision(n,a.positional)))))
+  const positional=z(columnMean(samples.map(s=>s.positional)))
   const ranking=frequency.map((x,i)=>a.blend.frequency*x+a.blend.positional*positional[i])
   if(!ranking.every(Number.isFinite))throw new Error('排名计算产生无效数值，请刷新后重试')
   return ranking

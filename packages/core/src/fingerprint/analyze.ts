@@ -1,7 +1,7 @@
 import type { LoadedFingerprintAssets } from '@relayprobe/bank';
 import { FINGERPRINT_CHALLENGE_IDS, FINGERPRINT_DEFAULT_CHALLENGE_COUNT } from '@relayprobe/bank/manifest';
 import type { FingerprintAnalysis, FingerprintRound } from '@relayprobe/schema/fingerprint';
-import { analyzeSharedOutputs, rankSharedNumbers } from '../../../../vendor/lm-detector/shared/shared-detector';
+import { analyzeSharedOutputs, rankSharedNumbers, type SharedRankingCache } from '../../../../vendor/lm-detector/shared/shared-detector';
 import { parseNumbers } from '../../../../vendor/lm-detector/shared/fingerprint-core.js';
 import type { Challenge } from '../../../../vendor/lm-detector/shared/types';
 import { selectFingerprintChallenges } from './challenge';
@@ -56,10 +56,11 @@ function makeStability(
   accepted: number[][],
   topModel: string | undefined,
   assets: LoadedFingerprintAssets,
+  cache: SharedRankingCache,
 ): FingerprintAnalysis['stability'] {
   if (accepted.length < 2 || !topModel) return undefined;
   const retained = accepted.reduce((count, _, omittedIndex) => {
-    const ranking = rankSharedNumbers(accepted.filter((__, index) => index !== omittedIndex), assets.detector);
+    const ranking = rankSharedNumbers(accepted.filter((__, index) => index !== omittedIndex), assets.detector, cache);
     const topIndex = assets.detector.model_ids.reduce((best, _, index) => ranking[index] > ranking[best] ? index : best, 0);
     return count + Number(assets.detector.model_ids[topIndex] === topModel);
   }, 0);
@@ -82,6 +83,7 @@ export function analyzeFingerprint(
     return { parsedNumbers: parsed[index].length, minimumNumbers: minimum, accepted: parsed[index].length >= minimum };
   });
   const accepted = parsed.filter((_, index) => diagnostics[index].accepted);
+  const cache: SharedRankingCache = new WeakMap();
   const baselineIds = new Set<string>(FINGERPRINT_CHALLENGE_IDS);
   const isBaseline = selected.length === FINGERPRINT_DEFAULT_CHALLENGE_COUNT &&
     selected.every(challenge => baselineIds.has(challenge.id)) &&
@@ -118,12 +120,12 @@ export function analyzeFingerprint(
         })),
         ...(sequence ? { sequence } : {}),
         ...(ranking.length > 1 ? { scoreMargin: ranking[0].score - ranking[1].score } : {}),
-        ...(topModel ? { stability: makeStability(accepted, topModel, assets) } : {}),
+        ...(topModel ? { stability: makeStability(accepted, topModel, assets, cache) } : {}),
       },
     };
   }
 
-  const scores = accepted.length ? rankSharedNumbers(accepted, detector) : [];
+  const scores = accepted.length ? rankSharedNumbers(accepted, detector, cache) : [];
   const order = accepted.length
     ? detector.model_ids.map((_, index) => index).sort((left, right) => scores[right] - scores[left])
     : [];
@@ -149,7 +151,7 @@ export function analyzeFingerprint(
       diagnostics,
       ...(sequence ? { sequence } : {}),
       ...(ranking.length > 1 ? { scoreMargin: ranking[0].score - ranking[1].score } : {}),
-      ...(topModel ? { stability: makeStability(accepted, topModel, assets) } : {}),
+      ...(topModel ? { stability: makeStability(accepted, topModel, assets, cache) } : {}),
     },
   };
 }
