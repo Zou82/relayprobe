@@ -79,6 +79,10 @@ test.each([1, 2, 4, 30, 50])('ranks all accepted answers for non-baseline group 
   expect(round.probabilityStatus).toBe('unavailable');
   expect(round).not.toHaveProperty('probability');
   expect(round.analysis.ranking[0]).not.toHaveProperty('probability');
+  const shares = round.analysis.ranking.map(row => row.relativeMatch!);
+  expect(shares.reduce((sum, value) => sum + value, 0)).toBeCloseTo(1, 12);
+  expect(shares[0] / shares[1]).toBeCloseTo(Math.E, 12);
+  expect(shares.every((value, index) => value > 0 && (index === 0 || shares[index - 1] >= value))).toBe(true);
   expect(fingerprintVerdict('claimed-model', round)).toBe('insufficient');
 });
 
@@ -90,6 +94,7 @@ test('ranks a valid subset, keeps sequence checks diagnostic-only, and leaves al
   expect(partial.analysis.ranking).toHaveLength(decoded.bank.models.length);
   expect(partial.analysis.sequence).toMatchObject({ modelLike: false, screening: 'diagnostic-only' });
   expect(partial.probabilityStatus).toBe('unavailable');
+  expect(partial.analysis.ranking[0].relativeMatch).toBeGreaterThan(0);
   expect(fingerprintVerdict('claimed-model', partial)).toBe('insufficient');
 
   const invalid = analyzeWithChallengeIds(['', '', '', ''], decoded, ids);
@@ -190,6 +195,7 @@ test('does not manufacture a calibration probability', () => {
   expect(round).toMatchObject({ probabilityStatus: 'unavailable', analysis: { decision: 'scored' } });
   expect(round).not.toHaveProperty('probability');
   expect(round.analysis.ranking[0]).not.toHaveProperty('probability');
+  expect(round.analysis.ranking[0].relativeMatch).toBeGreaterThan(0);
 });
 
 test('rejects incompatible detector metadata before scoring', () => {

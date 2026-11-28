@@ -37,7 +37,7 @@ test('confirms a three-tier audit and retains its rate snapshot and charge attri
   await page.getByLabel('模块').selectOption('billing');
   await page.getByRole('button', { name: /Billing Fixture/ }).click();
   await expect(page.getByRole('heading', { name: '运行详情' })).toBeVisible();
-  await expect(page.getByText('扣款无法归因', { exact: true })).toBeVisible();
+  await expect(page.getByRole('paragraph').filter({ hasText: '扣款无法归因' })).toBeVisible();
   await page.getByLabel('包含已保存正文').check();
   await page.getByText('请求 1 · 已响应', { exact: false }).click();
   await expect(page.locator('details[open] pre')).toContainText('"text": ""');

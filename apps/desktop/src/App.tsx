@@ -93,6 +93,7 @@ function PreviewDialog({ endpoint, onClose, onConfirm }: {
 
 export function App() {
   const [view, setView] = useState<View>('workbench');
+  const [visited, setVisited] = useState<Partial<Record<View, true>>>({});
   const [endpoints, setEndpoints] = useState<Endpoint[]>([]);
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [editing, setEditing] = useState<Endpoint | null | false>(false);
@@ -100,6 +101,7 @@ export function App() {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(true);
   const [running, setRunning] = useState<string | null>(null);
+  const [fingerprintRunning, setFingerprintRunning] = useState(false);
   const [retainBodies, setRetainBodies] = useState(() => localStorage.getItem('relayprobe-retain-bodies') === 'true');
 
   async function refresh() {
@@ -117,6 +119,11 @@ export function App() {
 
   const sortedRuns = useMemo(() => [...runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt)), [runs]);
   const checkedCount = (check: CheckType) => sortedRuns.filter(run => run.check === check).length;
+
+  function navigate(next: View) {
+    setVisited(previous => previous[next] ? previous : { ...previous, [next]: true });
+    setView(next);
+  }
 
   async function saveEndpoint(draft: EndpointDraft, key: string) {
     await desktopPlatform.saveEndpoint(draft, key || undefined);
@@ -148,7 +155,12 @@ export function App() {
       <div className="brand-lockup"><span className="brand-symbol"><ShieldCheck size={19} /></span><span className="brand-name">RelayProbe</span><span className="brand-build">LOCAL</span></div>
       <nav aria-label="主导航" className="main-nav">{navigation.map(item => {
         const Icon = item.icon;
-        return <button key={item.id} className={`nav-item ${view === item.id ? 'active' : ''}`} aria-current={view === item.id ? 'page' : undefined} onClick={() => setView(item.id)}><Icon size={17} /><span>{item.label}</span>{item.id !== 'workbench' && item.id !== 'reports' && <span className="nav-indicator" />}</button>;
+        const busy = item.id === 'fingerprint' && fingerprintRunning;
+        return <button key={item.id} className={`nav-item ${view === item.id ? 'active' : ''}`} aria-current={view === item.id ? 'page' : undefined}
+          aria-label={busy ? `${item.label}，运行中` : undefined} title={busy ? '指纹检查运行中' : undefined} onClick={() => navigate(item.id)}>
+          <Icon size={17} className={busy ? 'nav-working' : undefined} /><span>{item.label}</span>
+          {item.id !== 'workbench' && item.id !== 'reports' && <span className="nav-indicator" />}
+        </button>;
       })}</nav>
       <div className="sidebar-footer"><span className={`status-dot ${connected ? 'online' : 'offline'}`} /><span>{connected ? '本机存储' : '桌面端不可用'}</span></div>
     </aside>
@@ -157,15 +169,17 @@ export function App() {
         <div className="breadcrumb"><span>RelayProbe</span><span className="breadcrumb-slash">/</span><strong>{navigation.find(item => item.id === view)?.label}</strong></div>
         <div className="topbar-meta"><span className="environment-indicator"><span className={`status-dot ${connected ? 'online' : 'offline'}`} />{connected ? '本地运行' : '未连接'}</span></div>
       </header>
-      {view === 'fingerprint' ? <FingerprintView endpoints={endpoints} platform={desktopPlatform} defaultRetainBodies={retainBodies} onRunComplete={refresh} />
-      : view === 'pelican' ? <PelicanView endpoints={endpoints} platform={desktopPlatform} defaultRetainBodies={retainBodies} onRunFinished={refresh} />
-      : view === 'billing' ? <BillingView endpoints={endpoints} platform={desktopPlatform} onRunsChanged={refresh} />
-      : view === 'reports' ? <ReportsView runs={sortedRuns} platform={desktopPlatform} onClear={async () => { await desktopPlatform.clearRuns(); await refresh(); }} />
+      {visited.fingerprint && <div hidden={view !== 'fingerprint'}><FingerprintView endpoints={endpoints} platform={desktopPlatform}
+        defaultRetainBodies={retainBodies} onRunComplete={refresh} onRunningChange={setFingerprintRunning} /></div>}
+      {visited.pelican && <div hidden={view !== 'pelican'}><PelicanView endpoints={endpoints} platform={desktopPlatform}
+        defaultRetainBodies={retainBodies} onRunFinished={refresh} /></div>}
+      {visited.billing && <div hidden={view !== 'billing'}><BillingView endpoints={endpoints} platform={desktopPlatform} onRunsChanged={refresh} /></div>}
+      {view === 'reports' ? <ReportsView runs={sortedRuns} platform={desktopPlatform} onClear={async () => { await desktopPlatform.clearRuns(); await refresh(); }} />
       : view === 'settings' ? <SettingsView endpoints={endpoints} platform={desktopPlatform} retainBodies={retainBodies} onRetainBodies={value => {
         localStorage.setItem('relayprobe-retain-bodies', String(value));
         setRetainBodies(value);
       }} />
-      : <div className="workbench">
+      : view === 'workbench' && <div className="workbench">
         <section className="page-heading"><div><p className="eyebrow">RELAY GATEWAY REVIEW</p><h1>工作台</h1></div><button className="button primary add-target" onClick={() => setEditing(null)} disabled={!connected}><Plus size={16} />添加端点</button></section>
         {error && <p className="inline-error" role="status">{error}</p>}
         <section className="section-block">
@@ -179,15 +193,15 @@ export function App() {
           </div>
         </section>
         <section className="section-block recent-block">
-          <header className="section-title"><div><h2>最近运行</h2><span className="section-count">{sortedRuns.length.toString().padStart(2, '0')}</span></div><button className="text-action" onClick={() => setView('reports')}>全部记录<ArrowRight size={14} /></button></header>
+          <header className="section-title"><div><h2>最近运行</h2><span className="section-count">{sortedRuns.length.toString().padStart(2, '0')}</span></div><button className="text-action" onClick={() => navigate('reports')}>全部记录<ArrowRight size={14} /></button></header>
           {sortedRuns.length === 0 ? <div className="quiet-empty"><Clock3 size={16} /><span>暂无运行记录</span></div> : sortedRuns.slice(0, 6).map(run => <div className="history-row" key={run.id}>
             <span className={`run-status ${run.status}`}><Check size={14} /></span><span className="history-kind">{checkLabels[run.check]}</span><span className="history-target">{run.targets[0]?.name ?? '本地'}</span><span className="history-timing">{new Date(run.startedAt).toLocaleString()}</span><span className="history-result">{statusLabels[run.status]}</span>
           </div>)}
         </section>
         <section className="module-strip" aria-label="核验模块">
-          <button className="module-state" onClick={() => setView('fingerprint')}><span><Fingerprint size={16} />模型指纹</span><strong>{checkedCount('fingerprint') ? `${checkedCount('fingerprint')} 次运行` : '等待运行'}</strong></button>
-          <button className="module-state" onClick={() => setView('pelican')}><span><FlaskConical size={16} />鹈鹕对照</span><strong>{checkedCount('pelican') ? `${checkedCount('pelican')} 次运行` : '等待运行'}</strong></button>
-          <button className="module-state" onClick={() => setView('billing')}><span><Radio size={16} />计费核验</span><strong>{checkedCount('billing') ? `${checkedCount('billing')} 次运行` : '等待运行'}</strong></button>
+          <button className="module-state" onClick={() => navigate('fingerprint')}><span><Fingerprint size={16} />模型指纹</span><strong>{fingerprintRunning ? '运行中' : checkedCount('fingerprint') ? `${checkedCount('fingerprint')} 次运行` : '等待运行'}</strong></button>
+          <button className="module-state" onClick={() => navigate('pelican')}><span><FlaskConical size={16} />鹈鹕对照</span><strong>{checkedCount('pelican') ? `${checkedCount('pelican')} 次运行` : '等待运行'}</strong></button>
+          <button className="module-state" onClick={() => navigate('billing')}><span><Radio size={16} />计费核验</span><strong>{checkedCount('billing') ? `${checkedCount('billing')} 次运行` : '等待运行'}</strong></button>
         </section>
       </div>}
     </main>

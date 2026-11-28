@@ -13,7 +13,7 @@ async function addEndpoint(page: Page, model = 'fixture-model') {
   await page.getByLabel('标称模型').fill(model);
   await page.getByLabel('API Key').fill('fixture-key');
   await page.getByRole('button', { name: '保存端点' }).click();
-  await expect(page.getByText('Fingerprint Fixture', { exact: true })).toBeVisible();
+  await expect(page.getByRole('article').getByText('Fingerprint Fixture', { exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '模型指纹' }).click();
   await page.getByLabel('目标端点').selectOption({ label: 'Fingerprint Fixture' });
 }
@@ -23,16 +23,17 @@ async function confirmFirstRound(page: Page) {
   await page.getByRole('dialog', { name: '确认指纹请求' }).getByRole('button', { name: '确认发送' }).click();
 }
 
-async function stubFingerprintRequests(page: Page, failAfterFirst = false, latencyMs = 0) {
-  await page.evaluate(async ({ groups, failAfterFirst, latencyMs }) => {
+async function stubFingerprintRequests(page: Page, failAfterFirst = false, latencyMs = 0, gated = false) {
+  await page.evaluate(async ({ groups, failAfterFirst, latencyMs, gated }) => {
     const fixtureModule = '/src/platform/browser-fixtures.ts';
     const { browserPlatform } = await import(fixtureModule);
-    const fixture = { requests: 0 };
+    const fixture = { requests: 0, release: [] as (() => void)[] };
     const extendedOutput = Array.from({ length: 200 }, (_, index) => (index * 137) % 355 + 1).join(', ');
     Object.assign(window, { fingerprintFixture: fixture });
     browserPlatform.request = async () => {
       const index = fixture.requests++;
       if (failAfterFirst && index > 0) throw new Error('timeout');
+      if (gated) await new Promise<void>(resolve => { fixture.release[index] = resolve; });
       if (latencyMs) await new Promise(resolve => setTimeout(resolve, latencyMs));
       const text = groups[Math.floor(index / 3)]?.outputs[index % 3] ?? extendedOutput;
       return {
@@ -41,9 +42,43 @@ async function stubFingerprintRequests(page: Page, failAfterFirst = false, laten
         }),
       };
     };
-  }, { groups: golden.groups, failAfterFirst, latencyMs });
+  }, { groups: golden.groups, failAfterFirst, latencyMs, gated });
   return () => page.evaluate(() => (window as Window & { fingerprintFixture: { requests: number } }).fingerprintFixture.requests);
 }
+
+test('fingerprint keeps dispatching queued requests offscreen and restores the same progress and result', async ({ page }) => {
+  await page.goto('/');
+  const countRequests = await stubFingerprintRequests(page, false, 0, true);
+  await addEndpoint(page, 'claude-haiku-4.5');
+  await page.getByLabel('挑战组数').fill('4');
+  await confirmFirstRound(page);
+  await expect.poll(countRequests).toBe(3);
+  const nav = page.getByRole('navigation', { name: '主导航' });
+  const openFingerprint = () => nav.getByRole('button', { name: '模型指纹' }).click();
+  const openPelican = () => nav.getByRole('button', { name: '鹈鹕对照' }).click();
+  const release = (indices: number[]) => page.evaluate(list => {
+    const { fingerprintFixture } = window as Window & { fingerprintFixture: { release: (() => void)[] } };
+    list.forEach(index => fingerprintFixture.release[index]());
+  }, indices);
+  await openPelican();
+  await expect(nav.getByRole('button', { name: '模型指纹，运行中' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '请求进度' })).toHaveCount(0);
+  await release([0]);
+  await expect.poll(countRequests).toBe(4);
+  await openFingerprint();
+  await expect(page.getByRole('button', { name: '取消运行' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'query-01' })).toContainText('已收到');
+  await expect(page.getByRole('listitem').filter({ hasText: 'query-04' })).toContainText('请求中');
+
+  await openPelican();
+  await release([1, 2, 3]);
+  await nav.getByRole('button', { name: '报告' }).click();
+  await expect(page.getByRole('button', { name: /Fingerprint Fixture.*模型指纹/ })).toBeVisible();
+  await openFingerprint();
+  await expect(page.getByRole('heading', { name: '第 1 轮结果' })).toBeVisible();
+  await expect(page.getByText('4 / 4 · 完整样本', { exact: true })).toBeVisible();
+  expect(await countRequests()).toBe(4);
+});
 
 async function stubChangingFingerprintRequests(page: Page) {
   await page.evaluate(async ({ outputs }) => {
@@ -77,6 +112,7 @@ test('a first round and a retest both wait for separate confirmation', async ({ 
   expect(await countRequests()).toBe(0);
   await confirmFirstRound(page);
   await expect(page.getByText('与标称一致', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: '首位候选' })).toContainText('>99.9%');
   expect(await countRequests()).toBe(3);
   await page.getByRole('button', { name: '发起第二轮复测' }).click();
   await expect(preview.getByText('第 2 轮', { exact: true })).toBeVisible();
@@ -96,15 +132,15 @@ test('an uncalibrated retest surfaces a changed top candidate as unstable', asyn
   await page.getByLabel('挑战组数').fill('1');
   await confirmFirstRound(page);
   const first = page.locator('[aria-label="第 1 轮结果"]');
-  await expect(first.getByText('自动核验不可用', { exact: true })).toBeVisible();
-  const firstCandidate = await first.locator('.fingerprint-ranking li').first().innerText();
+  await expect(first.getByText('相对匹配度 · 未校准', { exact: true })).toBeVisible();
+  const firstCandidate = await first.getByRole('group', { name: '首位候选' }).getByRole('heading').innerText();
 
   await page.getByRole('button', { name: '发起第二轮复测' }).click();
   await page.getByRole('dialog', { name: '确认指纹请求' }).getByRole('button', { name: '确认发送' }).click();
   const second = page.locator('[aria-label="第 2 轮结果"]');
   await expect(second.getByText('多轮结果不稳定', { exact: true })).toBeVisible();
-  await expect(second.locator('.fingerprint-ranking li').first()).not.toHaveText(firstCandidate);
-  await expect(second).not.toContainText('%');
+  await expect(second.getByRole('group', { name: '首位候选' }).getByRole('heading')).not.toHaveText(firstCandidate);
+  await expect(second.getByRole('group', { name: '首位候选' })).toContainText('%');
 });
 
 test('one selected challenge sends one request and returns an uncalibrated ranking', async ({ page }) => {
@@ -116,11 +152,13 @@ test('one selected challenge sends one request and returns an uncalibrated ranki
   const preview = page.getByRole('dialog', { name: '确认指纹请求' });
   await expect(preview.getByText('1 次', { exact: true })).toBeVisible();
   await preview.getByRole('button', { name: '确认发送' }).click();
-  await expect(page.getByText('自动核验不可用', { exact: true })).toBeVisible();
+  await expect(page.getByText('相对匹配度 · 未校准', { exact: true })).toBeVisible();
   await expect(page.getByText('1 / 1 · 完整样本', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '参考库内候选 · Top 5' })).toBeVisible();
+  await expect(page.getByRole('group', { name: '首位候选' })).toContainText(/\d+\.\d%/);
+  const others = page.getByRole('list', { name: '其他候选' }).getByRole('listitem');
+  await expect(others).toHaveCount(4);
+  for (const candidate of await others.all()) await expect(candidate).toContainText(/\d+\.\d%/);
   expect(await countRequests()).toBe(1);
-  await expect(page.locator('[aria-label="第 1 轮结果"]')).not.toContainText('%');
 });
 
 test('the 50-challenge upper bound is selectable and frozen before confirmation', async ({ page }) => {
@@ -138,7 +176,7 @@ test('the 50-challenge upper bound is selectable and frozen before confirmation'
   expect(await countRequests()).toBe(0);
 });
 
-test('30 selected challenges aggregate rankings and fit a 360px viewport', async ({ page }) => {
+test('30 selected challenges aggregate rankings and fit a 360px viewport', async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -151,13 +189,14 @@ test('30 selected challenges aggregate rankings and fit a 360px viewport', async
   await expect(preview.getByText('30 次', { exact: true })).toBeVisible();
   await preview.getByRole('button', { name: '确认发送' }).click();
   const result = page.locator('[aria-label="第 1 轮结果"]');
-  await expect(result.getByText('自动核验不可用', { exact: true })).toBeVisible({ timeout: 40_000 });
+  await expect(result.getByText('相对匹配度 · 未校准', { exact: true })).toBeVisible({ timeout: 40_000 });
   await expect(result.getByText('30 / 30 · 完整样本', { exact: true })).toBeVisible();
   await expect(result.getByText(/描述性稳定性/)).toBeVisible();
-  await expect(result).not.toContainText('%');
+  await expect(result.getByRole('group', { name: '首位候选' })).toContainText('%');
   await expect(page.locator('.fingerprint-requests li')).toHaveCount(30);
   expect(await countRequests()).toBe(30);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await result.screenshot({ path: testInfo.outputPath('fingerprint-result-360.png') });
 });
 
 test('endpoint fingerprint concurrency persists after editing', async ({ page }) => {
@@ -179,9 +218,8 @@ test('partial transport failure keeps the sample ranking without calibration', a
   await addEndpoint(page);
   await confirmFirstRound(page);
   await expect(page.getByText('部分完成', { exact: true })).toBeVisible();
-  await expect(page.getByText('自动核验不可用', { exact: true })).toBeVisible();
-  await expect(page.locator('[aria-label="第 1 轮结果"]')).not.toContainText('库内闭集概率');
-  await expect(page.locator('[aria-label="第 1 轮结果"]')).not.toContainText('%');
+  await expect(page.getByText('相对匹配度 · 未校准', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: '首位候选' })).toContainText('%');
   await expect(page.getByText('协议回显：fixture-reported-model', { exact: true })).toBeVisible();
   expect(await countRequests()).toBe(3);
 });
@@ -197,6 +235,7 @@ test('cancellation leaves settled progress and fits long model identifiers in a 
   await page.getByRole('button', { name: '取消运行' }).click();
   await expect(page.getByRole('heading', { name: '第 1 轮结果' })).toBeVisible();
   await expect(page.getByText('已取消', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('group', { name: '首位候选' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: testInfo.outputPath('fingerprint-narrow.png'), fullPage: true });
 });

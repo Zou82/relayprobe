@@ -103,11 +103,12 @@ function FingerprintProgress({
 }
 
 export function FingerprintView({
-  endpoints, platform, onRunComplete, defaultRetainBodies = false, loadAssets = loadBundledAssets, estimateCost,
+  endpoints, platform, onRunComplete, onRunningChange, defaultRetainBodies = false, loadAssets = loadBundledAssets, estimateCost,
 }: {
   endpoints: Endpoint[];
   platform: Platform;
   onRunComplete?: () => void | Promise<void>;
+  onRunningChange?: (running: boolean) => void;
   defaultRetainBodies?: boolean;
   loadAssets?: () => Promise<FingerprintAssets>;
   estimateCost?: (endpoint: Endpoint) => string | undefined;
@@ -122,6 +123,7 @@ export function FingerprintView({
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => setRetainBodies(defaultRetainBodies), [defaultRetainBodies]);
 
   const endpoint = endpoints.find(item => item.id === selectedId);
   const validChallengeCount = Number.isSafeInteger(challengeCount) &&
@@ -140,6 +142,7 @@ export function FingerprintView({
     setPreview(undefined);
     setError('');
     setWorking(true);
+    onRunningChange?.(true);
     setProgress({ runId, challengeIds: [...plan.challengeIds], requests: {} });
     if (plan.roundIndex === 1) setRounds([]);
     try {
@@ -159,6 +162,7 @@ export function FingerprintView({
     } finally {
       active.current = null;
       setWorking(false);
+      onRunningChange?.(false);
     }
     try {
       await onRunComplete?.();
@@ -169,7 +173,7 @@ export function FingerprintView({
 
   return <div className="secondary-view fingerprint-view">
     <section className="page-heading"><div><p className="eyebrow">MODEL FINGERPRINT</p><h1>模型指纹</h1></div></section>
-    {endpoints.length ? <section className="section-block fingerprint-section">
+    {endpoints.length || working ? <section className="section-block fingerprint-section">
       <header className="section-title"><div><h2>挑战配置</h2><span className="section-count">{challengeCount} 个请求</span></div></header>
       <label className="field">目标端点
         <select value={selectedId} disabled={working || Boolean(preview)} onChange={event => {
@@ -214,8 +218,9 @@ export function FingerprintView({
       </div>
     </section> : <section className="view-placeholder"><Fingerprint size={21} /><p className="status-note">尚无端点</p></section>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {progress && <FingerprintProgress progress={progress} challengeIds={progress.challengeIds} result={last?.run.id === progress.runId ? last : undefined} />}
+    {working && progress && <FingerprintProgress progress={progress} challengeIds={progress.challengeIds} />}
     {rounds.map(result => <FingerprintResults key={result.run.id} {...result} />)}
+    {!working && progress && <FingerprintProgress progress={progress} challengeIds={progress.challengeIds} result={last?.run.id === progress.runId ? last : undefined} />}
     {preview && <div className="modal-backdrop" onClick={event => { if (event.target === event.currentTarget) setPreview(undefined); }}>
       <section className="dialog fingerprint-preview" role="dialog" aria-modal="true" aria-labelledby="fingerprint-confirm-title"
         onKeyDown={event => { if (event.key === 'Escape') setPreview(undefined); }}>

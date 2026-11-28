@@ -34,6 +34,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .nav-item:hover { background: #f0f5f3; color: var(--ink); }
 .nav-item.active { background: var(--mint); color: #165e46; font-weight: 600; }
 .nav-indicator { width: 5px; aspect-ratio: 1; margin-left: auto; border-radius: 50%; background: #c3cdcb; }
+.nav-working { color: #227851; animation: nav-working 1.6s ease-in-out infinite; }
+@keyframes nav-working { 50% { opacity: .4; } }
 .sidebar-footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 13px 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .status-dot { width: 7px; aspect-ratio: 1; flex: 0 0 auto; border-radius: 50%; background: #c2ccca; }
 .status-dot.online { background: #35a47e; box-shadow: 0 0 0 3px #e1f3eb; }

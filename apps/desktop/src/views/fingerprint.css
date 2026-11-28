@@ -9,15 +9,22 @@
 .fingerprint-results h3 { margin: 3px 0 9px; color: #4c6159; font-size: 12px; }
 .fingerprint-verdict { color: #315f4e; font-size: 13px; }
 .fingerprint-verdict.unverified { color: #8b6638; }
-.fingerprint-calibration-note { margin: -5px 0 12px; color: #7a8783; font-size: 10px; }
+.fingerprint-leader { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; margin-bottom: 16px; padding: 16px 18px; background: #eaf4ef; border-inline-start: 3px solid #40755e; animation: settle .2s ease both; }
+.fingerprint-leader-model { flex: 1 1 200px; min-width: 0; }
+.fingerprint-leader h3 { margin: 4px 0 0; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+.fingerprint-leader span { color: #4c6159; font-size: 11px; }
+.fingerprint-leader-share { display: grid; justify-items: end; gap: 4px; }
+.fingerprint-leader-share strong { color: #254f3f; font-size: 36px; line-height: 1; font-variant-numeric: tabular-nums; }
 .fingerprint-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 12px; margin: 0; font-size: 11px; }
 .fingerprint-details dt { color: #60746b; }
 .fingerprint-details dd { margin: 0; overflow-wrap: anywhere; }
 .fingerprint-ranking, .fingerprint-requests { margin: 0; padding: 0; list-style: none; font-size: 11px; }
-.fingerprint-ranking { counter-reset: ranking; }
-.fingerprint-ranking li { display: grid; grid-template-columns: 17px minmax(0, 1fr) max-content; gap: 8px; border-bottom: 1px solid var(--line); padding: 7px 0; overflow-wrap: anywhere; }
-.fingerprint-ranking li::before { counter-increment: ranking; content: counter(ranking, decimal-leading-zero); color: #637c70; }
+.fingerprint-ranking li { display: grid; grid-template-columns: 17px minmax(0, 1fr) max-content; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; }
 .fingerprint-ranking small { font: inherit; font-variant-numeric: tabular-nums; }
+.fingerprint-rank { color: #637c70; }
+.fingerprint-share-track { height: 3px; margin-top: 6px; background: #e1e8e5; }
+.fingerprint-share-track > div { height: 100%; background: #50836c; transform-origin: left; animation: fingerprint-share-in .32s ease-out both; }
+@keyframes fingerprint-share-in { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .fingerprint-requests li { display: grid; grid-template-columns: max-content minmax(38px, 1fr) max-content max-content; align-items: baseline; gap: 4px 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .fingerprint-requests small { grid-column: 1 / -1; color: #60746b; font-size: 10px; overflow-wrap: anywhere; }
 .fingerprint-metadata { margin-top: 12px; font-size: 11px; }
@@ -26,5 +33,9 @@
   .fingerprint-results { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 390px) {
+  .fingerprint-leader-share { justify-items: start; }
   .fingerprint-requests li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fingerprint-leader, .fingerprint-share-track > div { animation: none; }
 }

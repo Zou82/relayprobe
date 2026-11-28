@@ -4,7 +4,7 @@ export type FingerprintAssets = { bank: Uint8Array; detector: Uint8Array; suite:
 
 export type FingerprintAnalysis = {
   decision: 'scored' | 'partial' | 'not-model' | 'unscorable';
-  ranking: { model: string; displayName: string; family: string; score: number; probability?: number }[];
+  ranking: { model: string; displayName: string; family: string; score: number; probability?: number; relativeMatch?: number }[];
   diagnostics: { parsedNumbers: number; minimumNumbers: number; accepted: boolean }[];
   sequence?: {
     modelLike: boolean;

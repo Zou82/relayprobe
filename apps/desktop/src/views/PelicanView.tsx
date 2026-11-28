@@ -35,6 +35,7 @@ export function PelicanView({ endpoints, platform, onRunFinished, defaultRetainB
   const [error, setError] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => setRetainBodies(defaultRetainBodies), [defaultRetainBodies]);
 
   const primary = endpoints.find(endpoint => endpoint.id === primaryId) ?? endpoints[0];
   const references = endpoints.filter(endpoint => endpoint.id !== primary?.id);

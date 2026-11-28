@@ -32,7 +32,7 @@ async function expectNoHorizontalOverflow(page: import('@playwright/test').Page)
 async function expectTouchTargets(page: import('@playwright/test').Page) {
   const shortTargets = await page.locator(
     '.nav-item, .button, .icon-button, .field input:not([type="checkbox"]):not([type="radio"]), .field select, .check-control, .switch-control',
-  ).evaluateAll(elements => elements
+  ).filter({ visible: true }).evaluateAll(elements => elements
     .map(element => ({ name: element.getAttribute('aria-label') ?? element.textContent?.trim(), height: Math.round(element.getBoundingClientRect().height) }))
     .filter(target => target.height < 48));
   expect(shortTargets).toEqual([]);

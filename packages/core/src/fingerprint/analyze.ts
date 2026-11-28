@@ -52,6 +52,15 @@ function minimumNumbers(challenge: Challenge): number {
   return Math.max(80, Math.ceil((challenge.expected_count || 0) * 0.55));
 }
 
+function withRelativeMatches(ranking: FingerprintAnalysis['ranking']): FingerprintAnalysis['ranking'] {
+  if (!ranking.length) return ranking;
+  // Unit-temperature softmax is a display share, not calibrated model confidence.
+  const maxScore = Math.max(...ranking.map(row => row.score));
+  const weights = ranking.map(row => Math.exp(row.score - maxScore));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return ranking.map((row, index) => ({ ...row, relativeMatch: weights[index] / total }));
+}
+
 function makeStability(
   accepted: number[][],
   topModel: string | undefined,
@@ -114,7 +123,7 @@ export function analyzeFingerprint(
       requestResults: [],
       analysis: {
         decision,
-        ranking,
+        ranking: calibrated ? ranking : withRelativeMatches(ranking),
         diagnostics: result.diagnostics.map(row => ({
           parsedNumbers: row.parsed_numbers, minimumNumbers: row.minimum_numbers, accepted: row.accepted,
         })),
@@ -147,7 +156,7 @@ export function analyzeFingerprint(
     requestResults: [],
     analysis: {
       decision,
-      ranking,
+      ranking: withRelativeMatches(ranking),
       diagnostics,
       ...(sequence ? { sequence } : {}),
       ...(ranking.length > 1 ? { scoreMargin: ranking[0].score - ranking[1].score } : {}),
