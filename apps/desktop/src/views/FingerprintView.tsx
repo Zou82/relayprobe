@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Fingerprint, RefreshCw, Square, X } from 'lucide-react';
+import { createUuid } from '@relayprobe/platform/uuid';
 import {
   BANK_FILES,
   FINGERPRINT_DEFAULT_CHALLENGE_COUNT,
@@ -126,7 +127,7 @@ export function FingerprintView({
   const validChallengeCount = Number.isSafeInteger(challengeCount) &&
     challengeCount >= 1 && challengeCount <= FINGERPRINT_MAX_CHALLENGES;
   const first = rounds[0];
-  const last = rounds.at(-1);
+  const last = rounds[rounds.length - 1];
   const canRetest = !!first && rounds.length === 1 && first.run.status !== 'cancelled' &&
     endpoint?.id === first.run.targets[0]?.endpointId && endpoint?.model === first.evidence.claimedModel;
 
@@ -134,7 +135,7 @@ export function FingerprintView({
     if (!preview || active.current) return;
     const plan = preview;
     const controller = new AbortController();
-    const runId = crypto.randomUUID();
+    const runId = createUuid();
     active.current = controller;
     setPreview(undefined);
     setError('');
@@ -144,7 +145,7 @@ export function FingerprintView({
     try {
       const bytes = await loadAssets();
       const result = await runFingerprintRound({
-        runId, comparisonGroupId: plan.first?.evidence.comparisonGroupId ?? crypto.randomUUID(),
+        runId, comparisonGroupId: plan.first?.evidence.comparisonGroupId ?? createUuid(),
         roundIndex: plan.roundIndex, endpoint: plan.endpoint, priorRound: plan.first?.evidence.round,
         retainBodies: plan.retainBodies,
         challengeCount: plan.challengeIds.length,
@@ -225,7 +226,7 @@ export function FingerprintView({
           <dt>目标端点</dt><dd>{preview.endpoint.name}</dd><dt>主机</dt><dd>{new URL(preview.endpoint.baseUrl).host}</dd>
           <dt>协议</dt><dd>{preview.endpoint.protocol}</dd><dt>标称模型</dt><dd>{preview.endpoint.model}</dd>
           <dt>轮次</dt><dd>第 {preview.roundIndex} 轮</dd>
-          <dt>挑战范围</dt><dd>{preview.challengeIds[0]} – {preview.challengeIds.at(-1)}</dd>
+          <dt>挑战范围</dt><dd>{preview.challengeIds[0]} – {preview.challengeIds[preview.challengeIds.length - 1]}</dd>
           <dt>预计请求</dt><dd>{preview.challengeIds.length} 次</dd>
           <dt>并发上限</dt><dd>{preview.endpoint.maxFingerprintConcurrency ?? 3}</dd>
           <dt>预算估算</dt><dd>{estimateCost?.(preview.endpoint) ?? '未知'}</dd>

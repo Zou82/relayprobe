@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Play, Square, X } from 'lucide-react';
+import { createUuid } from '@relayprobe/platform/uuid';
 import { encodeProbe, runProbes } from '@relayprobe/core';
 import { extractSvg } from '@relayprobe/core/pelican/extract';
 import { sanitizeSvgPreview } from '@relayprobe/core/pelican/sanitize-preview';
@@ -44,9 +45,9 @@ export function PelicanView({ endpoints, platform, onRunFinished, defaultRetainB
     if (!primary || active.current) return;
     setError(false);
     setConfirming({
-      id: crypto.randomUUID(), retainBodies,
+      id: createUuid(), retainBodies,
       probes: (reference ? [primary, reference] : [primary]).map(endpoint => ({
-        id: crypto.randomUUID(), endpoint, prompt: PELICAN_PROMPT, stream: false,
+        id: createUuid(), endpoint, prompt: PELICAN_PROMPT, stream: false,
         maxOutputTokens: PELICAN_MAX_OUTPUT_TOKENS,
       })),
     });

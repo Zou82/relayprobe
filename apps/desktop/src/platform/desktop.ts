@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import type { Endpoint, EndpointDraft, Json, RunRecord, WireRequest, WireResponse } from '@relayprobe/schema';
 import type { Platform } from '@relayprobe/platform';
+import { throwIfAborted } from '@relayprobe/platform/abort';
 import { browserPlatform } from './browser-fixtures';
 
 declare const __FIXTURE__: boolean;
@@ -13,7 +14,7 @@ export const desktopPlatform: Platform = {
   request: async (request: WireRequest, signal: AbortSignal, onProgress?: (receivedBytes: number) => void): Promise<WireResponse> => {
     if (__FIXTURE__ && !isTauri()) return browserPlatform.request(request, signal, onProgress);
     requireNative();
-    signal.throwIfAborted();
+    throwIfAborted(signal);
     const channel = new Channel<number>();
     channel.onmessage = bytes => onProgress?.(bytes);
     const onAbort = () => { void invoke('cancel_request', { requestId: request.requestId }).catch(() => {}); };

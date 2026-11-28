@@ -162,7 +162,7 @@ input[type=radio], input[type=checkbox] { accent-color: #20805f; }
   .module-state { min-height: 68px; padding: 7px; }
   .module-state > span { gap: 4px; font-size: 9px; }
   .module-state > strong { font-size: 9px; }
-  .button { min-height: 48px; }
+  .button, .button.subtle { min-height: 48px; }
   .icon-button { width: 48px; min-height: 48px; }
   .text-action { min-height: 48px; }
   .field input, .field select { min-height: 48px; }

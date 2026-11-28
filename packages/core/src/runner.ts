@@ -1,4 +1,5 @@
 import type { Platform } from '@relayprobe/platform';
+import { throwIfAborted } from '@relayprobe/platform/abort';
 import type { Check, Completion, Json, Probe, RequestResult, RunEvent, RunRecord } from '@relayprobe/schema';
 import { decodeCompletion, encodeProbe } from './protocol';
 import { projectReport } from './report';
@@ -68,11 +69,11 @@ export async function runProbes(
           emit({ kind: 'request-progress', requestId: wire.requestId, receivedBytes });
         });
         active = false;
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         httpStatus = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599 ? response.status : undefined;
         const decoded = await decodeCompletion(wire.protocol, response);
         const completion = await platform.sealEvidence(wire.profileId, JSON.parse(JSON.stringify(decoded))) as Completion;
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         outcome = { status: 'success', completion, httpStatus };
       } catch (error) {
         const code = error instanceof Error ? error.message : error;

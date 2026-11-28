@@ -46,7 +46,7 @@ export function sanitizeSvgPreview(source: string): SafeSvgResult {
     parser.on('doctype', () => { throw new PreviewRejection('unsupported'); });
     parser.on('processinginstruction', () => { throw new PreviewRejection('unsupported'); });
     parser.on('opentag', tag => {
-      const parent = ancestors.at(-1);
+      const parent = ancestors[ancestors.length - 1];
       if (tag.prefix || (tag.uri && tag.uri !== SVG_NAMESPACE) || !nodes.has(tag.local)
           || (parent ? tag.local === 'svg' : tag.local !== 'svg')
           || ancestors.length >= maxDepth || ++nodeCount > maxNodes) {
@@ -67,7 +67,7 @@ export function sanitizeSvgPreview(source: string): SafeSvgResult {
     });
     parser.on('closetag', () => { ancestors.pop(); });
     const appendText = (text: string) => {
-      ancestors.at(-1)?.children.push({ text });
+      ancestors[ancestors.length - 1]?.children.push({ text });
     };
     parser.on('text', appendText);
     parser.on('cdata', appendText);

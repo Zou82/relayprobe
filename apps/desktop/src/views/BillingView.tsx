@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Play, Settings2, Square, X } from 'lucide-react';
+import { createUuid } from '@relayprobe/platform/uuid';
 import { projectReport, runProbes } from '@relayprobe/core';
 import { noChargeEvidence } from '@relayprobe/core/billing/charges';
 import { formatMicros, priceUsage, rateCardSchema } from '@relayprobe/core/billing/price';
@@ -67,7 +68,7 @@ export function BillingView({ endpoints, platform, onRunsChanged }: {
     setError('');
     setPreparing(true);
     try {
-      const id = crypto.randomUUID();
+      const id = createUuid();
       const probes = billingProbes(endpoint, id);
       const estimates = await Promise.all(probes.map(probe => estimateVisibleInput(probe, tokenizer ?? endpoint.tokenizer)));
       const quote = card && sumFees(estimates.map((estimate, index) => {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Activity, ArrowRight, Check, Clock3, Fingerprint, FlaskConical, History, Plus, Radio, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
+import { createUuid } from '@relayprobe/platform/uuid';
 import type { Check as CheckType, Endpoint, EndpointDraft, RunRecord } from '@relayprobe/schema';
 import { checkLabels, runProbes, statusLabels } from '@relayprobe/core';
 import { desktopPlatform } from './platform/desktop';
@@ -125,11 +126,11 @@ export function App() {
     setRunning(endpoint.id);
     setError('');
     const probe = {
-      id: crypto.randomUUID(), endpoint, prompt: 'Reply with the number 1.', stream: false, maxOutputTokens: 16,
+      id: createUuid(), endpoint, prompt: 'Reply with the number 1.', stream: false, maxOutputTokens: 16,
     };
     try {
       const run = await runProbes({
-        id: crypto.randomUUID(), check: 'connection', probes: [probe], version: 'connection-v1',
+        id: createUuid(), check: 'connection', probes: [probe], version: 'connection-v1',
         parameters: { purpose: 'connection' }, retainBodies: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }, desktopPlatform, new AbortController().signal, () => {});
       await refresh();

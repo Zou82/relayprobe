@@ -23,6 +23,19 @@ test('permits explicit same-document references in admitted presentation attribu
     .toMatchObject({ status: 'ready' });
 });
 
+test('sanitizes SVG text when Array.prototype.at is unavailable', () => {
+  const originalAt = Array.prototype.at;
+  Object.defineProperty(Array.prototype, 'at', { configurable: true, value: undefined });
+  try {
+    expect(sanitizeSvgPreview('<svg><text>relay</text></svg>')).toMatchObject({
+      status: 'ready',
+      root: { children: [{ name: 'text', children: [{ text: 'relay' }] }] },
+    });
+  } finally {
+    Object.defineProperty(Array.prototype, 'at', { configurable: true, value: originalAt });
+  }
+});
+
 test.each([
   ['<svg><script>fixture</script></svg>', 'unsupported'],
   ['<svg><foreignObject><p>fixture</p></foreignObject><path/></svg>', 'unsupported'],

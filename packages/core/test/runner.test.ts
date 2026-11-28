@@ -3,6 +3,39 @@ import { runProbes } from '../src/runner';
 import { createMemoryPlatform } from '@relayprobe/platform/memory';
 import type { RunEvent } from '@relayprobe/schema';
 
+test('runs and cancels probes without AbortSignal.throwIfAborted', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'throwIfAborted')!;
+  Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', { ...descriptor, value: undefined });
+  try {
+    const controller = new AbortController();
+    const platform = createMemoryPlatform(async request => {
+      if (request.requestId === 'second') controller.abort();
+      return {
+        status: 200, mediaType: 'application/json',
+        bodyText: '{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}',
+      };
+    });
+    const endpoint = await platform.saveEndpoint({
+      name: 'Legacy WebView', baseUrl: 'https://relay.example', model: 'm', protocol: 'chat',
+      allowLocalHttp: false, timeoutMs: 5000, tokenizer: 'unsupported',
+    }, 'test-key');
+    const run = await runProbes({
+      id: 'legacy-abort', check: 'fingerprint', version: 'fixture', parameters: {},
+      retainBodies: true, timeZone: 'UTC',
+      probes: ['first', 'second', 'third'].map(id => ({
+        id, endpoint, prompt: 'test', stream: false, maxOutputTokens: 10,
+      })),
+    }, platform, controller.signal, () => {});
+
+    expect(run.status).toBe('cancelled');
+    expect(run.requests.map(({ id, status }) => [id, status])).toEqual([
+      ['first', 'success'], ['second', 'cancelled'],
+    ]);
+  } finally {
+    Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', descriptor);
+  }
+});
+
 test('cancellation keeps completed work and does not dispatch the next request', async () => {
   const controller = new AbortController();
   const platform = createMemoryPlatform(async (_request, signal, progress) => {

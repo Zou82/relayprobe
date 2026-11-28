@@ -1,9 +1,15 @@
 import type { Endpoint, Json, RunRecord, WireRequest, WireResponse } from '@relayprobe/schema';
 import type { Platform } from './ports';
 import type { RateCard } from '@relayprobe/schema/billing';
+import { throwIfAborted } from './abort';
+import { createUuid } from './uuid';
 
 type Responder = (request: WireRequest, signal: AbortSignal, progress?: (bytes: number) => void) => Promise<WireResponse>;
 const DEFAULT_FINGERPRINT_CONCURRENCY = 3;
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
 
 function normalizeFingerprintConcurrency(value: number | undefined): number {
   const concurrency = value === undefined ? DEFAULT_FINGERPRINT_CONCURRENCY : value;
@@ -14,10 +20,15 @@ function normalizeFingerprintConcurrency(value: number | undefined): number {
 }
 
 function seal(value: Json, secret: string): Json {
-  if (typeof value === 'string') return value.replaceAll(secret, '[REDACTED]');
+  if (typeof value === 'string') return secret ? value.split(secret).join('[REDACTED]') : value;
   if (Array.isArray(value)) return value.map(item => seal(item, secret));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [seal(key, secret), seal(item, secret)]));
+    return Object.entries(value).reduce<Record<string, Json>>((sealed, [key, item]) => {
+      Object.defineProperty(sealed, seal(key, secret) as string, {
+        value: seal(item, secret), configurable: true, enumerable: true, writable: true,
+      });
+      return sealed;
+    }, {});
   }
   return value;
 }
@@ -37,9 +48,9 @@ export function createMemoryPlatform(respond: Responder): Platform {
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) abort();
       try {
-        controller.signal.throwIfAborted();
+        throwIfAborted(controller.signal);
         const response = await respond(request, controller.signal, progress);
-        controller.signal.throwIfAborted();
+        throwIfAborted(controller.signal);
         return response;
       } finally {
         signal.removeEventListener('abort', abort);
@@ -54,27 +65,27 @@ export function createMemoryPlatform(respond: Responder): Platform {
     },
     async saveEndpoint(draft, newKey) {
       const maxFingerprintConcurrency = normalizeFingerprintConcurrency(draft.maxFingerprintConcurrency);
-      const id = draft.id ?? crypto.randomUUID();
+      const id = draft.id ?? createUuid();
       const existing = endpoints.get(id);
       const originChanged = existing && new URL(existing.baseUrl).origin !== new URL(draft.baseUrl).origin;
       if ((originChanged || !keys.has(id)) && !newKey) throw new Error('credential_required');
       if (newKey) keys.set(id, newKey);
       const endpoint = { ...draft, id, credentialRef: `vault:${id}`, maxFingerprintConcurrency };
       endpoints.set(id, endpoint);
-      return structuredClone(endpoint);
+      return clone(endpoint);
     },
-    async listEndpoints() { return structuredClone([...endpoints.values()]); },
+    async listEndpoints() { return clone([...endpoints.values()]); },
     async deleteEndpoint(id) { keys.delete(id); endpoints.delete(id); },
     async removeCredential(id) { keys.delete(id); },
-    async saveRun(run) { runs.set(run.id, structuredClone(run)); },
-    async listRuns() { return structuredClone([...runs.values()].reverse()); },
+    async saveRun(run) { runs.set(run.id, clone(run)); },
+    async listRuns() { return clone([...runs.values()].reverse()); },
     async clearRuns() { runs.clear(); },
     async saveRateCard(card) {
-      const saved = structuredClone({ ...card, version: (rates.get(card.id)?.version ?? 0) + 1 });
+      const saved = clone({ ...card, version: (rates.get(card.id)?.version ?? 0) + 1 });
       rates.set(card.id, saved);
-      return structuredClone(saved);
+      return clone(saved);
     },
-    async listRateCards() { return structuredClone([...rates.values()]); },
+    async listRateCards() { return clone([...rates.values()]); },
     async deleteRateCard(id) { rates.delete(id); },
     async exportFile(_name, contents) { return contents ? 'saved' : 'cancelled'; },
   };

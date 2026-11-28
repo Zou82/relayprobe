@@ -5,10 +5,11 @@ mod vault;
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{collections::HashMap, io::Write, sync::Mutex, time::Duration};
 use store::{Endpoint, EndpointDraft};
 use tauri::{ipc::Channel, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_fs::{FsExt, OpenOptions};
 use tokio_util::sync::CancellationToken;
 use transport::{destination, Protocol, WireResponse};
 use uuid::Uuid;
@@ -200,9 +201,7 @@ fn delete_rate_card(state: State<'_, AppState>, id: String) -> AppResult<()> {
 
 #[tauri::command]
 async fn export_file(app: tauri::AppHandle, state: State<'_, AppState>, name: String, mut contents: String) -> AppResult<&'static str> {
-    if name.len() > 128 || name.contains(['/', '\\', ':']) || name.starts_with('.')
-        || ![".txt", ".md", ".json"].iter().any(|extension| name.ends_with(extension)) || contents.len() > 16 * 1024 * 1024
-    { return Err("invalid_export"); }
+    validate_export(&name, &contents)?;
     {
         let database = state.database.lock().map_err(|_| "storage_error")?;
         for profile in store::endpoints(&database)? {
@@ -211,14 +210,30 @@ async fn export_file(app: tauri::AppHandle, state: State<'_, AppState>, name: St
     }
     let file = app.dialog().file().set_file_name(name).blocking_save_file();
     let Some(path) = file else { return Ok("cancelled"); };
-    std::fs::write(path.into_path().map_err(|_| "export_failed")?, contents).map_err(|_| "export_failed")?;
+    let mut options = OpenOptions::new();
+    options.read(false).write(true).create(true).truncate(true);
+    let mut output = app.fs().open(path, options).map_err(|_| "export_failed")?;
+    output.write_all(contents.as_bytes()).map_err(|_| "export_failed")?;
     Ok("saved")
 }
 
+fn validate_export(name: &str, contents: &str) -> AppResult<()> {
+    if name.len() > 128 || name.contains(['/', '\\', ':']) || name.starts_with('.')
+        || ![".txt", ".md", ".json"].iter().any(|extension| name.ends_with(extension))
+        || contents.len() > 16 * 1024 * 1024
+    {
+        return Err("invalid_export");
+    }
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
+            vault::initialize().map_err(std::io::Error::other)?;
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             let database = store::open(&directory.join("relayprobe.sqlite"))?;
@@ -239,4 +254,32 @@ pub fn run() {
             save_rate_card, list_rate_cards, delete_rate_card])
         .run(tauri::generate_context!())
         .expect("RelayProbe desktop initialization failed");
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::validate_export;
+
+    #[test]
+    fn accepts_supported_report_names_within_size_limit() {
+        assert_eq!(validate_export("report.txt", "text"), Ok(()));
+        assert_eq!(validate_export("report.md", "markdown"), Ok(()));
+        assert_eq!(validate_export("report.json", "json"), Ok(()));
+    }
+
+    #[test]
+    fn rejects_unsafe_names_and_unsupported_extensions() {
+        for name in ["../report.json", "folder\\report.json", "report.csv", ".report.json"] {
+            assert_eq!(validate_export(name, "data"), Err("invalid_export"), "{name}");
+        }
+    }
+
+    #[test]
+    fn rejects_names_and_contents_over_their_byte_limits() {
+        let long_name = format!("{}.json", "a".repeat(124));
+        let large_contents = "a".repeat(16 * 1024 * 1024 + 1);
+        assert_eq!(validate_export(&long_name, ""), Err("invalid_export"));
+        assert_eq!(validate_export("report.json", &large_contents), Err("invalid_export"));
+        assert_eq!(validate_export("report.json", &"a".repeat(16 * 1024 * 1024)), Ok(()));
+    }
 }

@@ -9,13 +9,14 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run && node --test scripts/configure-android-release-signing.test.mjs scripts/android-mobile-entrypoint.test.mjs scripts/android-webview-compatibility.test.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build:core": "npm run build --workspace=@relayprobe/core",
     "build:web": "npm run build --workspace=@relayprobe/desktop",
     "dev": "npm run dev --workspace=@relayprobe/desktop",
     "desktop:dev": "npm run tauri --workspace=@relayprobe/desktop -- dev",
     "desktop:build": "npm run tauri --workspace=@relayprobe/desktop -- build -- --locked",
+    "android:prepare-release": "node scripts/configure-android-release-signing.mjs",
     "verify:core-boundaries": "node scripts/check-core-boundaries.mjs",
     "test:e2e": "playwright test"
   },

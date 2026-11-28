@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Save, X } from 'lucide-react';
+import { createUuid } from '@relayprobe/platform/uuid';
 import { decimalToMicros, formatMicros, rateCardSchema } from '@relayprobe/core/billing/price';
 import { rateCategories, type RateCard, type RateCategory } from '@relayprobe/schema/billing';
 
@@ -34,7 +35,7 @@ export function RateCardEditor({ initial, onClose, onSave }: {
           minimumMicros: minimum ? decimalToMicros(minimum) : undefined,
         };
       }
-      const rate = rateCardSchema.parse({ id: initial?.id ?? crypto.randomUUID(), version: initial?.version ?? 1,
+      const rate = rateCardSchema.parse({ id: initial?.id ?? createUuid(), version: initial?.version ?? 1,
         currency: value('currency').toUpperCase(), currencyDecimals: Number(value('decimals')), lines,
         cachedFallback: value('cachedFallback'), reasoningFallback: value('reasoningFallback') });
       await onSave(rate);
